@@ -331,7 +331,8 @@
 
   function co2Level(ppm) {
     if (ppm == null) return { cls: 'co2-good', bar: 'co2-bar-good', pill: 'status-idle', air: null, label: '--' };
-    if (ppm < 500) return { cls: 'co2-fresh', bar: 'co2-bar-fresh', pill: 'status-fresh', air: 'air-fresh', label: 'BREEZE' };
+    if (ppm < 450) return { cls: 'co2-outdoor', bar: 'co2-bar-outdoor', pill: 'status-outdoor', air: 'air-outdoor', label: 'OUTDOOR' };
+    if (ppm < 600) return { cls: 'co2-fresh', bar: 'co2-bar-fresh', pill: 'status-fresh', air: 'air-fresh', label: 'BREEZE' };
     if (ppm < 1000) return { cls: 'co2-good', bar: 'co2-bar-good', pill: 'status-good', air: 'air-good', label: 'GOOD' };
     if (ppm <= 1200) return { cls: 'co2-fair', bar: 'co2-bar-fair', pill: 'status-fair', air: 'air-fair', label: 'MODERATE' };
     if (ppm <= 1400) return { cls: 'co2-poor', bar: 'co2-bar-poor', pill: 'status-poor', air: 'air-poor', label: 'VENTILATE' };

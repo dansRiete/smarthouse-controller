@@ -348,6 +348,7 @@ html, body {
 
 .status-idle { background: var(--surface-elev); color: var(--text-dim); }
 .status-cooling { background: var(--blue-bg); color: var(--blue); }
+.status-outdoor { background: rgba(255, 255, 255, 0.16); color: #ffffff; }
 .status-fresh { background: var(--blue-bg); color: var(--blue); }
 .status-good { background: var(--green-bg); color: var(--green); }
 .status-fair { background: var(--amber-bg); color: var(--amber); }
@@ -594,12 +595,14 @@ html, body {
   transition: width 0.5s ease, background-color 0.4s ease;
 }
 
+.co2-outdoor { color: #ffffff; }
 .co2-fresh { color: var(--blue); }
 .co2-good { color: var(--green); }
 .co2-fair { color: var(--amber); }
 .co2-poor { color: var(--red); }
 .co2-severe { color: var(--violet); }
 
+.co2-bar-outdoor { background: #ffffff; }
 .co2-bar-fresh { background: var(--blue); }
 .co2-bar-good { background: var(--green); }
 .co2-bar-fair { background: var(--amber); }
@@ -784,6 +787,11 @@ html, body {
   flex-shrink: 0;
   background: var(--text-muted);
   transition: background-color 0.4s ease, box-shadow 0.4s ease;
+}
+
+.ss-air-dot.air-outdoor {
+  background: #ffffff;
+  box-shadow: 0 0 26px rgba(255, 255, 255, 0.65);
 }
 
 .ss-air-dot.air-fresh {
