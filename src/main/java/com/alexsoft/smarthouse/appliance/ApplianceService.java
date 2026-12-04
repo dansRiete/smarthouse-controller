@@ -31,6 +31,8 @@ public class ApplianceService {
 
     public static final String MQTT_SMARTHOUSE_POWER_CONTROL_TOPIC = "mqtt.smarthouse.power.control";
     public static final String AVERAGE_LOCATION_ID = "AVERAGE";
+    public static final int DEH_QUIET_START_HOUR = 22;
+    public static final int DEH_QUIET_END_HOUR = 9;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ApplianceService.class);
 
@@ -44,7 +46,11 @@ public class ApplianceService {
 
     @Transactional
     public void powerControl(String applianceCode) {
-        LocalDateTime utc = getUtc();
+        powerControl(applianceCode, getUtc());
+    }
+
+    @Transactional
+    public void powerControl(String applianceCode, LocalDateTime utc) {
         Appliance appliance = applianceRepository.findById(applianceCode).orElseThrow();
         appliance.setActual(null);
         checkScheduledSetting(appliance);
@@ -67,23 +73,35 @@ public class ApplianceService {
                 }
             }
             if (!appliance.isLocked() && appliance.getSetting() != null) {
-                boolean onCondition = average > appliance.getSetting() + appliance.getHysteresisOn();
-                boolean offCondition = average < appliance.getSetting() - appliance.getHysteresisOff();
-                if (Boolean.TRUE.equals(appliance.getInverted()) ? offCondition : onCondition) {
-                    logPwrControlDecision(appliance, ON, average, utc);
-                    if (appliance.getState() != ON) {
-                        applianceFacade.toggle(appliance, ON, utc, "pwr-control", true);
-                    }
-                } else if (Boolean.TRUE.equals(appliance.getInverted()) ? onCondition : offCondition) {
-                    logPwrControlDecision(appliance, OFF, average, utc);
+                if ("DEH".equals(appliance.getCode()) && isDehQuietHours(utc)) {
                     if (appliance.getState() != OFF) {
-                        applianceFacade.toggle(appliance, OFF, utc, "pwr-control", true);
+                        LOGGER.info("DEH quiet hours (22:00-09:00): turning DEH OFF");
+                        applianceFacade.toggle(appliance, OFF, utc, "quiet-hours", true);
+                    }
+                } else {
+                    boolean onCondition = average > appliance.getSetting() + appliance.getHysteresisOn();
+                    boolean offCondition = average < appliance.getSetting() - appliance.getHysteresisOff();
+                    if (Boolean.TRUE.equals(appliance.getInverted()) ? offCondition : onCondition) {
+                        logPwrControlDecision(appliance, ON, average, utc);
+                        if (appliance.getState() != ON) {
+                            applianceFacade.toggle(appliance, ON, utc, "pwr-control", true);
+                        }
+                    } else if (Boolean.TRUE.equals(appliance.getInverted()) ? onCondition : offCondition) {
+                        logPwrControlDecision(appliance, OFF, average, utc);
+                        if (appliance.getState() != OFF) {
+                            applianceFacade.toggle(appliance, OFF, utc, "pwr-control", true);
+                        }
                     }
                 }
             }
         }
 
         applianceFacade.sendState(appliance);
+    }
+
+    public static boolean isDehQuietHours(LocalDateTime utc) {
+        int localHour = toLocalDateTime(utc).getHour();
+        return localHour >= DEH_QUIET_START_HOUR || localHour < DEH_QUIET_END_HOUR;
     }
 
     public List<Appliance> getAllAppliances() {

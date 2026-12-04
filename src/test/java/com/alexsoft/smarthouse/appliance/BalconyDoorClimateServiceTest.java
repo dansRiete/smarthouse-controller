@@ -192,9 +192,10 @@ class BalconyDoorClimateServiceTest {
     }
 
     @Test
-    void preservesPreExistingManualLockOnAc() {
+    void preservesIndefiniteManualOffLockOnAc() {
+        ac.setState(OFF, T0.minusHours(1));
         ac.setLocked(true);
-        ac.setLockedUntilUtc(T0.plusHours(2));
+        ac.setLockedUntilUtc(null);
 
         service.onDoorContactChanged(true, T0);
         service.evaluate(T0.plusSeconds(60));
@@ -203,7 +204,45 @@ class BalconyDoorClimateServiceTest {
 
         assertThat(service.getStatus(T0.plusMinutes(15).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
         assertThat(ac.isLocked(), is(true));
-        assertThat(ac.getLockedUntilUtc(), is(T0.plusHours(2)));
+        assertThat(ac.getState(), is(OFF));
+        assertThat(deh.isLocked(), is(false));
+    }
+
+    @Test
+    void timedLockOnAcAndMinOnLockOnDeh_stillRunsAcRecoveryAndKeepsDehLocked() {
+        // Reproduces real scenario: AC had a timed lock expiring shortly, DEH had a 30m min-on lock
+        ac.setState(ON, T0.minusMinutes(1));
+        ac.setLocked(true);
+        ac.setLockedUntilUtc(T0.plusMinutes(21));
+        deh.setState(ON, T0.minusMinutes(5));
+        deh.setLocked(true);
+        deh.setLockedUntilUtc(T0.plusMinutes(25));
+
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        assertThat(ac.getState(), is(OFF));
+        assertThat(deh.getState(), is(OFF));
+        assertThat(deh.isLocked(), is(true));
+        assertThat(deh.getLockedUntilUtc(), is(nullValue()));
+
+        // Close door 1 min before old AC lock would expire, with AH=14.4 > 9.5
+        deh.setActual(14.4);
+        service.onDoorContactChanged(false, T0.plusMinutes(20));
+        service.evaluate(T0.plusMinutes(20).plusSeconds(10));
+
+        assertThat(service.getStatus(T0.plusMinutes(20).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(ac.getState(), is(ON));
+        assertThat(ac.isLocked(), is(true));
+        assertThat(deh.getState(), is(OFF));
+        assertThat(deh.isLocked(), is(true));
+
+        // Humidity drops to 9.5 after old AC timed lock has passed -> both unlock cleanly
+        deh.setActual(9.5);
+        ac.setActual(23.0);
+        service.evaluate(T0.plusMinutes(35));
+        assertThat(service.getStatus(T0.plusMinutes(35)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.getState(), is(OFF));
+        assertThat(ac.isLocked(), is(false));
         assertThat(deh.isLocked(), is(false));
     }
 

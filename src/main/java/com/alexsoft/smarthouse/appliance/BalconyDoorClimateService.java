@@ -69,6 +69,7 @@ public class BalconyDoorClimateService {
     private LocalDateTime recoveryStartedUtc;
     private boolean acLockedByDoor;
     private boolean dehLockedByDoor;
+    private LocalDateTime acPreviousLockedUntilUtc;
     private Double recoveryTargetAh;
 
     @EventListener
@@ -191,7 +192,13 @@ public class BalconyDoorClimateService {
         if (acOpt.isPresent()) {
             Appliance ac = acOpt.get();
             if (!fromRecovery) {
-                acLockedByDoor = !ac.isLocked();
+                boolean acIndefinitelyLockedOff = ac.isLocked()
+                        && ac.getLockedUntilUtc() == null
+                        && ac.getState() == OFF;
+                acLockedByDoor = !acIndefinitelyLockedOff;
+                acPreviousLockedUntilUtc = (ac.isLocked() && ac.getLockedUntilUtc() != null)
+                        ? ac.getLockedUntilUtc()
+                        : null;
             }
             if (ac.getState() != OFF) {
                 applianceFacade.toggle(ac, OFF, utc, "balcony-door", true);
@@ -206,7 +213,10 @@ public class BalconyDoorClimateService {
         if (dehOpt.isPresent()) {
             Appliance deh = dehOpt.get();
             if (!fromRecovery) {
-                dehLockedByDoor = !deh.isLocked();
+                boolean dehIndefinitelyLockedOff = deh.isLocked()
+                        && deh.getLockedUntilUtc() == null
+                        && deh.getState() == OFF;
+                dehLockedByDoor = !dehIndefinitelyLockedOff;
             }
             if (deh.getState() != OFF) {
                 applianceFacade.toggle(deh, OFF, utc, "balcony-door", true);
@@ -365,8 +375,13 @@ public class BalconyDoorClimateService {
 
     private void releaseDoorLocks(Appliance ac, Appliance deh, LocalDateTime utc, boolean turnAcOff) {
         if (ac != null && acLockedByDoor) {
-            ac.setLocked(false);
-            ac.setLockedUntilUtc(null);
+            if (acPreviousLockedUntilUtc != null && acPreviousLockedUntilUtc.isAfter(utc)) {
+                ac.setLocked(true);
+                ac.setLockedUntilUtc(acPreviousLockedUntilUtc);
+            } else {
+                ac.setLocked(false);
+                ac.setLockedUntilUtc(null);
+            }
             if (turnAcOff && ac.getState() == ON) {
                 applianceFacade.toggle(ac, OFF, utc, "balcony-door-recovery-done", true);
             }
@@ -390,6 +405,7 @@ public class BalconyDoorClimateService {
         mode = Mode.NORMAL;
         acLockedByDoor = false;
         dehLockedByDoor = false;
+        acPreviousLockedUntilUtc = null;
         closedSinceUtc = null;
         pausedSinceUtc = null;
         recoveryStartedUtc = null;

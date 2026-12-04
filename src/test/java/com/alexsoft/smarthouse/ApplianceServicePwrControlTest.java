@@ -303,4 +303,58 @@ class ApplianceServicePwrControlTest {
         assertThat(deh.getActual(), is(11.1));
         assertThat(deh.getActualRh(), is(52.0));
     }
+
+    @Test
+    void deh_quietHours22To09_neverTurnsOnAndTurnsOffIfRunning() {
+        Appliance dehOff = new Appliance();
+        dehOff.setCode("DEH");
+        dehOff.setState(OFF, LocalDateTime.of(2026, 12, 4, 2, 0));
+        dehOff.setSetting(10.0);
+        dehOff.setHysteresisOn(0.5);
+        dehOff.setHysteresisOff(0.5);
+        dehOff.setReferenceSensors(List.of("LIVING-ROOM"));
+        dehOff.setMeasurementType("ah");
+        dehOff.setAveragePeriodMinutes(1);
+        dehOff.setMetricType("humidity");
+
+        when(applianceRepository.findById("DEH")).thenReturn(Optional.of(dehOff));
+        when(indicationRepositoryV3.findAvgValueByLocationIdInAndUtcTimeAfterAndMeasurementType(
+                anyList(), any(), eq("ah"))).thenReturn(Optional.of(14.0));
+        when(indicationRepositoryV3.findAvgValueByLocationIdInAndUtcTimeAfterAndMeasurementType(
+                anyList(), any(), eq("rh"))).thenReturn(Optional.of(68.0));
+
+        // 22:00 EST = 03:00 UTC and 08:59 EST = 13:59 UTC -> must NOT turn ON
+        applianceService.powerControl("DEH", LocalDateTime.of(2026, 12, 4, 3, 0));
+        applianceService.powerControl("DEH", LocalDateTime.of(2026, 12, 4, 13, 59));
+        verify(applianceFacade, never()).toggle(any(), eq(ON), any(), any(), anyBoolean());
+
+        // If DEH is ON and unlocked at 22:00 EST -> turns OFF via quiet-hours
+        dehOff.setState(ON, LocalDateTime.of(2026, 12, 4, 2, 0));
+        applianceService.powerControl("DEH", LocalDateTime.of(2026, 12, 4, 3, 0));
+        verify(applianceFacade).toggle(eq(dehOff), eq(OFF), any(), eq("quiet-hours"), eq(true));
+    }
+
+    @Test
+    void deh_outsideQuietHours09To22_turnsOnNormally() {
+        Appliance deh = new Appliance();
+        deh.setCode("DEH");
+        deh.setState(OFF, LocalDateTime.of(2026, 12, 4, 13, 0));
+        deh.setSetting(10.0);
+        deh.setHysteresisOn(0.5);
+        deh.setHysteresisOff(0.5);
+        deh.setReferenceSensors(List.of("LIVING-ROOM"));
+        deh.setMeasurementType("ah");
+        deh.setAveragePeriodMinutes(1);
+        deh.setMetricType("humidity");
+
+        when(applianceRepository.findById("DEH")).thenReturn(Optional.of(deh));
+        when(indicationRepositoryV3.findAvgValueByLocationIdInAndUtcTimeAfterAndMeasurementType(
+                anyList(), any(), eq("ah"))).thenReturn(Optional.of(14.0));
+        when(indicationRepositoryV3.findAvgValueByLocationIdInAndUtcTimeAfterAndMeasurementType(
+                anyList(), any(), eq("rh"))).thenReturn(Optional.of(68.0));
+
+        // 09:00 EST = 14:00 UTC -> allowed to turn ON
+        applianceService.powerControl("DEH", LocalDateTime.of(2026, 12, 4, 14, 0));
+        verify(applianceFacade).toggle(eq(deh), eq(ON), any(), eq("pwr-control"), eq(true));
+    }
 }
