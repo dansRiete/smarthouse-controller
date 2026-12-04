@@ -1,6 +1,7 @@
 package com.alexsoft.smarthouse.watchdog.internal;
 import com.alexsoft.smarthouse.mqtt.MessageSenderService;
 import com.alexsoft.smarthouse.appliance.ApplianceFacade;
+import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
 
@@ -43,6 +44,7 @@ public class ScheduledService {
 
     private final ApplianceService applianceService;
     private final ApplianceFacade applianceFacade;
+    private final BalconyDoorClimateService balconyDoorClimateService;
     private final IndicationRepositoryV3 indicationRepositoryV3;
     private final IndicationServiceV3 indicationServiceV3;
     private final MessageSenderService messageSenderService;
@@ -102,6 +104,11 @@ public class ScheduledService {
                     "gentle");
             lastDehFcmAlertUtc = utc;
         }
+    }
+
+    @Scheduled(cron = "*/5 * * * * *")
+    public void evaluateBalconyDoorClimate() {
+        balconyDoorClimateService.evaluate(getUtc());
     }
 
     @Scheduled(cron = "0/10 * * * * ?")

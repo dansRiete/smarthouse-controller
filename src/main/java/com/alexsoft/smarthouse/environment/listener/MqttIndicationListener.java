@@ -150,6 +150,11 @@ public class MqttIndicationListener {
                     double presenceValue = (raw instanceof Boolean) ? (((Boolean) raw) ? 1.0 : 0.0) : getValue(String.valueOf(raw));
                     indicationV3s.add(indicationV3Builder.measurementType("motion").unit("bool").value(presenceValue).build());
                 }
+                if (map.containsKey("contact")) {
+                    Object raw = map.get("contact");
+                    double contactValue = (raw instanceof Boolean) ? (((Boolean) raw) ? 1.0 : 0.0) : getValue(String.valueOf(raw));
+                    indicationV3s.add(indicationV3Builder.measurementType("contact").unit("bool").value(contactValue).build());
+                }
                 if (map.containsKey("temperature")) {
                     Double temperature = getValue(String.valueOf(map.get("temperature")));
                     indicationV3s.add(indicationV3Builder.measurementType("temp").unit("c")

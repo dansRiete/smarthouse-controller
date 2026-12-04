@@ -4,6 +4,7 @@ import com.alexsoft.smarthouse.appliance.Appliance;
 import com.alexsoft.smarthouse.appliance.ApplianceFacade;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
 import com.alexsoft.smarthouse.appliance.ApplianceState;
+import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.core.Event;
 import com.alexsoft.smarthouse.core.EventRepository;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ public class ApplianceController {
 
     private final ApplianceService applianceService;
     private final ApplianceFacade applianceFacade;
+    private final BalconyDoorClimateService balconyDoorClimateService;
     private final EventRepository eventRepository;
 
     /**
@@ -162,6 +164,7 @@ public class ApplianceController {
             eventRepository.save(Event.builder().utcTime(getUtc()).type("http.request").device(applianceCode).data(eventData).build());
 
             Appliance updatedAppliance = applianceService.saveOrUpdateAppliance(appliance);
+            balconyDoorClimateService.onManualOverride(applianceCode, updates, getUtc());
             postCommitPowerControl(applianceCode);
             return ResponseEntity.ok(updatedAppliance);
         }).orElse(ResponseEntity.notFound().build());

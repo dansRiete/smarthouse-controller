@@ -1,0 +1,250 @@
+package com.alexsoft.smarthouse.appliance;
+
+import com.alexsoft.smarthouse.core.EventRepository;
+import com.alexsoft.smarthouse.environment.IndicationServiceV3;
+import com.alexsoft.smarthouse.mqtt.MqttMessageReceivedEvent;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+
+import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.Optional;
+
+import static com.alexsoft.smarthouse.appliance.ApplianceState.OFF;
+import static com.alexsoft.smarthouse.appliance.ApplianceState.ON;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class BalconyDoorClimateServiceTest {
+
+    @Mock ApplianceService applianceService;
+    @Mock ApplianceFacade applianceFacade;
+    @Mock IndicationServiceV3 indicationServiceV3;
+    @Mock EventRepository eventRepository;
+
+    @InjectMocks BalconyDoorClimateService service;
+
+    private static final LocalDateTime T0 = LocalDateTime.of(2026, 12, 3, 21, 0, 0);
+
+    private Appliance ac;
+    private Appliance deh;
+
+    @BeforeEach
+    void setUp() {
+        ac = new Appliance();
+        ac.setCode("AC");
+        ac.setState(ON);
+        ac.setSetting(24.0);
+        ac.setActual(24.2);
+        ac.setHysteresisOn(0.5);
+        ac.setHysteresisOff(0.5);
+        ac.setLocked(false);
+
+        deh = new Appliance();
+        deh.setCode("DEH");
+        deh.setState(ON);
+        deh.setSetting(10.0);
+        deh.setActual(11.2);
+        deh.setHysteresisOn(0.5);
+        deh.setHysteresisOff(0.5);
+        deh.setMinimumOffCycleMinutes(10);
+        deh.setLocked(false);
+
+        when(applianceService.getApplianceByCode("AC")).thenReturn(Optional.of(ac));
+        when(applianceService.getApplianceByCode("DEH")).thenReturn(Optional.of(deh));
+        when(applianceService.saveOrUpdateAppliance(any())).thenAnswer(inv -> inv.getArgument(0));
+        doAnswer(inv -> {
+            Appliance app = inv.getArgument(0);
+            ApplianceState next = inv.getArgument(1);
+            LocalDateTime ts = inv.getArgument(2);
+            app.setState(next, ts);
+            return null;
+        }).when(applianceFacade).toggle(any(), any(), any(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void briefDoorOpenUnderOneMinute_doesNotTouchAcOrDeh() {
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(55));
+        assertThat(service.getStatus(T0.plusSeconds(55)).mode(), is(BalconyDoorClimateService.Mode.DOOR_OPEN_GRACE));
+        verify(applianceFacade, never()).toggle(any(), any(), any(), anyString(), anyBoolean());
+
+        service.onDoorContactChanged(false, T0.plusSeconds(58));
+        service.evaluate(T0.plusSeconds(65));
+        assertThat(service.getStatus(T0.plusSeconds(65)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(deh.isLocked(), is(false));
+    }
+
+    @Test
+    void doorOpenOverOneMinute_pausesAcAndDeh_thenRecoversHumidityWithAcUntilDehTarget() {
+        // Open and exceed 60s grace
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+
+        assertThat(service.getStatus(T0.plusSeconds(60)).mode(), is(BalconyDoorClimateService.Mode.DOOR_OPEN_PAUSED));
+        assertThat(ac.getState(), is(OFF));
+        assertThat(ac.isLocked(), is(true));
+        assertThat(deh.getState(), is(OFF));
+        assertThat(deh.isLocked(), is(true));
+
+        // Close door at T0 + 180s (AH still high at 11.2 > 9.5)
+        service.onDoorContactChanged(false, T0.plusSeconds(180));
+        // Still inside 10s close debounce
+        service.evaluate(T0.plusSeconds(185));
+        assertThat(service.getStatus(T0.plusSeconds(185)).mode(), is(BalconyDoorClimateService.Mode.DOOR_OPEN_PAUSED));
+
+        // After 10s close debounce -> AC turns ON (locked), DEH stays OFF (locked)
+        service.evaluate(T0.plusSeconds(190));
+        assertThat(service.getStatus(T0.plusSeconds(190)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(service.getStatus(T0.plusSeconds(190)).recoveryTargetAh(), is(9.5));
+        assertThat(ac.getState(), is(ON));
+        assertThat(ac.isLocked(), is(true));
+        assertThat(deh.getState(), is(OFF));
+        assertThat(deh.isLocked(), is(true));
+
+        // Humidity drops to 9.8 (still > 9.5), temp drops below AC normal off threshold (23.3 < 23.5) -> AC stays ON!
+        deh.setActual(9.8);
+        ac.setActual(23.3);
+        service.evaluate(T0.plusMinutes(12));
+        assertThat(service.getStatus(T0.plusMinutes(12)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(ac.getState(), is(ON));
+        assertThat(deh.isLocked(), is(true));
+
+        // Humidity reaches 9.5 -> recovery completes, AC turns OFF (since temp 23.3 < 23.5), both unlocked!
+        deh.setActual(9.5);
+        service.evaluate(T0.plusMinutes(15));
+        assertThat(service.getStatus(T0.plusMinutes(15)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(ac.getState(), is(OFF));
+        assertThat(deh.isLocked(), is(false));
+        assertThat(deh.getLockedUntilUtc(), is(nullValue()));
+    }
+
+    @Test
+    void doorClosedWhenHumidityAlreadyBelowTarget_skipsAcRecoveryAndResumes() {
+        deh.setActual(9.2);
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        assertThat(service.getStatus(T0.plusSeconds(60)).mode(), is(BalconyDoorClimateService.Mode.DOOR_OPEN_PAUSED));
+
+        service.onDoorContactChanged(false, T0.plusMinutes(15));
+        service.evaluate(T0.plusMinutes(15).plusSeconds(10));
+
+        assertThat(service.getStatus(T0.plusMinutes(15).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.getState(), is(OFF));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(deh.isLocked(), is(false));
+    }
+
+    @Test
+    void recoveryAbortsOnMinTempFloorSafety() {
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        service.onDoorContactChanged(false, T0.plusMinutes(5));
+        service.evaluate(T0.plusMinutes(5).plusSeconds(10));
+        assertThat(service.getStatus(T0.plusMinutes(5).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+
+        // Temp hits AC.setting - 1.5°C = 22.5°C while AH is still 10.4
+        ac.setActual(22.5);
+        deh.setActual(10.4);
+        service.evaluate(T0.plusMinutes(20));
+
+        assertThat(service.getStatus(T0.plusMinutes(20)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.getState(), is(OFF));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(deh.isLocked(), is(false));
+    }
+
+    @Test
+    void recoveryAbortsOnMaxDurationSafety() {
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        service.onDoorContactChanged(false, T0.plusMinutes(2));
+        service.evaluate(T0.plusMinutes(2).plusSeconds(10));
+        assertThat(service.getStatus(T0.plusMinutes(2).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+
+        // 60 minutes later, AH still > 9.5 and temp above floor
+        ac.setActual(23.8);
+        deh.setActual(10.1);
+        service.evaluate(T0.plusMinutes(62).plusSeconds(10));
+
+        assertThat(service.getStatus(T0.plusMinutes(62).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(deh.isLocked(), is(false));
+    }
+
+    @Test
+    void preservesPreExistingManualLockOnAc() {
+        ac.setLocked(true);
+        ac.setLockedUntilUtc(T0.plusHours(2));
+
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        service.onDoorContactChanged(false, T0.plusMinutes(15));
+        service.evaluate(T0.plusMinutes(15).plusSeconds(10));
+
+        assertThat(service.getStatus(T0.plusMinutes(15).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.isLocked(), is(true));
+        assertThat(ac.getLockedUntilUtc(), is(T0.plusHours(2)));
+        assertThat(deh.isLocked(), is(false));
+    }
+
+    @Test
+    void manualOverrideDuringRecoveryAbortsAndUnlocksDeh() {
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        service.onDoorContactChanged(false, T0.plusMinutes(12));
+        service.evaluate(T0.plusMinutes(12).plusSeconds(10));
+        assertThat(service.getStatus(T0.plusMinutes(12).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+
+        ac.setState(OFF, T0.plusMinutes(15));
+        service.onManualOverride("AC", Map.of("state", "OFF"), T0.plusMinutes(15));
+
+        assertThat(service.getStatus(T0.plusMinutes(15)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(deh.isLocked(), is(false));
+    }
+
+    @Test
+    void mqttMessageParsesBalconyDoorContactBoolean() {
+        service.handleMqttMessage(new MqttMessageReceivedEvent(this, "zigbee2mqtt/BALCONY_DOOR", "{\"contact\":false,\"battery\":100}"));
+        assertThat(service.getStatus(LocalDateTime.now()).open(), is(true));
+        assertThat(service.getStatus(LocalDateTime.now()).mode(), is(BalconyDoorClimateService.Mode.DOOR_OPEN_GRACE));
+
+        service.handleMqttMessage(new MqttMessageReceivedEvent(this, "zigbee2mqtt/BALCONY_DOOR", "{\"contact\":true,\"battery\":100}"));
+        assertThat(service.getStatus(LocalDateTime.now()).open(), is(false));
+        assertThat(service.getStatus(LocalDateTime.now()).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+    }
+
+    @Test
+    void dehMinOffCycleIsPreservedWhenResumingEarly() {
+        deh.setActual(9.0);
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60)); // DEH switched OFF at T0 + 1m (minOff = 10m -> T0 + 11m)
+
+        service.onDoorContactChanged(false, T0.plusMinutes(2));
+        service.evaluate(T0.plusMinutes(2).plusSeconds(10));
+
+        assertThat(service.getStatus(T0.plusMinutes(2).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(deh.isLocked(), is(true));
+        assertThat(deh.getLockedUntilUtc(), is(T0.plusMinutes(11)));
+    }
+}

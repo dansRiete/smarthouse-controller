@@ -3,6 +3,7 @@ package com.alexsoft.smarthouse.appliance.internal;
 import com.alexsoft.smarthouse.appliance.Appliance;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
 import com.alexsoft.smarthouse.appliance.ApplianceState;
+import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
 import java.time.LocalDateTime;
@@ -31,6 +32,7 @@ class PanelControllerTest {
 
   @Mock ApplianceService applianceService;
   @Mock IndicationServiceV3 indicationServiceV3;
+  @Mock BalconyDoorClimateService balconyDoorClimateService;
 
   @InjectMocks PanelController panelController;
 

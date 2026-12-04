@@ -54,6 +54,7 @@
     acStatusPill: document.getElementById('acStatusPill'),
     acLockBtn: document.getElementById('acLockBtn'),
     acLockLabel: document.getElementById('acLockLabel'),
+    balconyDoorBanner: document.getElementById('balconyDoorBanner'),
     acActualValue: document.getElementById('acActualValue'),
     acActualUnit: document.getElementById('acActualUnit'),
     acSetValue: document.getElementById('acSetValue'),
@@ -264,6 +265,8 @@
       renderLockButton(el.acLockBtn, el.acLockLabel, ac);
     }
 
+    renderBalconyDoorBanner(d.balconyDoor);
+
     // Room mini temperatures
     const rooms = d.rooms || [];
     el.roomTempRow.innerHTML = rooms.map(r => `
@@ -315,6 +318,35 @@
       el.fanPowerBtn.classList.remove('hidden');
     } else {
       el.fanPowerBtn.classList.add('hidden');
+    }
+  }
+
+  function renderBalconyDoorBanner(door) {
+    if (!el.balconyDoorBanner) return;
+    if (!door || !door.mode || door.mode === 'NORMAL') {
+      el.balconyDoorBanner.className = 'door-banner hidden';
+      el.balconyDoorBanner.textContent = '';
+      return;
+    }
+
+    if (door.mode === 'DOOR_OPEN_GRACE') {
+      const grace = door.graceSeconds || 60;
+      const elapsed = door.openSeconds != null ? door.openSeconds : 0;
+      const rem = Math.max(0, grace - elapsed);
+      el.balconyDoorBanner.textContent = rem > 0
+        ? `BALCONY OPEN · PAUSING IN ${rem}s`
+        : 'BALCONY OPEN · PAUSING...';
+      el.balconyDoorBanner.className = 'door-banner door-banner-grace';
+    } else if (door.mode === 'DOOR_OPEN_PAUSED') {
+      el.balconyDoorBanner.textContent = 'BALCONY OPEN · AC & DEH PAUSED';
+      el.balconyDoorBanner.className = 'door-banner door-banner-paused';
+    } else if (door.mode === 'RECOVERING_HUMIDITY') {
+      const targetStr = door.recoveryTargetAh != null ? ` → ${door.recoveryTargetAh.toFixed(1)} mg/m³` : '';
+      el.balconyDoorBanner.textContent = `AC HUMIDITY RECOVERY${targetStr}`;
+      el.balconyDoorBanner.className = 'door-banner door-banner-recovery';
+    } else {
+      el.balconyDoorBanner.className = 'door-banner hidden';
+      el.balconyDoorBanner.textContent = '';
     }
   }
 

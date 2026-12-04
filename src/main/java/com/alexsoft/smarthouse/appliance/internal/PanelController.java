@@ -3,6 +3,7 @@ package com.alexsoft.smarthouse.appliance.internal;
 import com.alexsoft.smarthouse.appliance.Appliance;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
 import com.alexsoft.smarthouse.appliance.ApplianceState;
+import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.core.util.TempUtils;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
@@ -40,6 +41,7 @@ public class PanelController {
 
     private final ApplianceService applianceService;
     private final IndicationServiceV3 indicationServiceV3;
+    private final BalconyDoorClimateService balconyDoorClimateService;
     private final TempUtils tempUtils = new TempUtils();
 
     @GetMapping("/state")
@@ -72,6 +74,7 @@ public class PanelController {
         OutdoorReadingView outdoor = buildOutdoorReading(utc);
         Double dehPowerWatts = resolveDehPowerWatts(deh, utc);
         boolean dehBucketFullSuspected = isDehBucketFullSuspected(deh, dehPowerWatts, utc);
+        BalconyDoorView balconyDoor = buildBalconyDoorView(utc);
 
         return new PanelStateResponse(
                 utc,
@@ -80,7 +83,27 @@ public class PanelController {
                 rooms,
                 outdoor,
                 dehPowerWatts,
-                dehBucketFullSuspected
+                dehBucketFullSuspected,
+                balconyDoor
+        );
+    }
+
+    private BalconyDoorView buildBalconyDoorView(LocalDateTime utc) {
+        if (balconyDoorClimateService == null) {
+            return new BalconyDoorView(null, BalconyDoorClimateService.Mode.NORMAL.name(), null, null,
+                    BalconyDoorClimateService.OPEN_GRACE_SECONDS);
+        }
+        BalconyDoorClimateService.StatusSnapshot snap = balconyDoorClimateService.getStatus(utc);
+        if (snap == null) {
+            return new BalconyDoorView(null, BalconyDoorClimateService.Mode.NORMAL.name(), null, null,
+                    BalconyDoorClimateService.OPEN_GRACE_SECONDS);
+        }
+        return new BalconyDoorView(
+                snap.open(),
+                snap.mode().name(),
+                snap.recoveryTargetAh(),
+                snap.openSeconds(),
+                snap.graceSeconds()
         );
     }
 
@@ -245,7 +268,17 @@ public class PanelController {
             List<RoomReadingView> rooms,
             OutdoorReadingView outdoor,
             Double dehPowerWatts,
-            boolean dehBucketFullSuspected
+            boolean dehBucketFullSuspected,
+            BalconyDoorView balconyDoor
+    ) {
+    }
+
+    public record BalconyDoorView(
+            Boolean open,
+            String mode,
+            Double recoveryTargetAh,
+            Long openSeconds,
+            long graceSeconds
     ) {
     }
 
