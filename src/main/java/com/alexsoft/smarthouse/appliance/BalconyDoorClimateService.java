@@ -1,5 +1,6 @@
 package com.alexsoft.smarthouse.appliance;
 
+import com.alexsoft.smarthouse.appliance.internal.ApplianceRepository;
 import com.alexsoft.smarthouse.core.Event;
 import com.alexsoft.smarthouse.core.EventRepository;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
@@ -32,7 +33,6 @@ public class BalconyDoorClimateService {
     public static final String DOOR_DEVICE_ID = "BALCONY_DOOR";
     public static final long OPEN_GRACE_SECONDS = 60;
     public static final long CLOSE_DEBOUNCE_SECONDS = 10;
-    public static final double MIN_TEMP_MARGIN_C = 1.5;
     public static final long MAX_RECOVERY_MINUTES = 60;
 
     private static final String AC_CODE = "AC";
@@ -55,7 +55,7 @@ public class BalconyDoorClimateService {
     ) {
     }
 
-    private final ApplianceService applianceService;
+    private final ApplianceRepository applianceRepository;
     private final ApplianceFacade applianceFacade;
     private final IndicationServiceV3 indicationServiceV3;
     private final EventRepository eventRepository;
@@ -177,6 +177,10 @@ public class BalconyDoorClimateService {
         }
     }
 
+    public synchronized boolean isDoorOpen() {
+        return Boolean.TRUE.equals(doorOpen);
+    }
+
     public synchronized StatusSnapshot getStatus(LocalDateTime utc) {
         Long openSecs = (Boolean.TRUE.equals(doorOpen) && openSinceUtc != null && !utc.isBefore(openSinceUtc))
                 ? Duration.between(openSinceUtc, utc).getSeconds()
@@ -186,8 +190,8 @@ public class BalconyDoorClimateService {
 
     private void pauseClimateForOpenDoor(LocalDateTime utc) {
         boolean fromRecovery = (mode == Mode.RECOVERING_HUMIDITY);
-        Optional<Appliance> acOpt = applianceService.getApplianceByCode(AC_CODE);
-        Optional<Appliance> dehOpt = applianceService.getApplianceByCode(DEH_CODE);
+        Optional<Appliance> acOpt = applianceRepository.findById(AC_CODE);
+        Optional<Appliance> dehOpt = applianceRepository.findById(DEH_CODE);
 
         if (acOpt.isPresent()) {
             Appliance ac = acOpt.get();
@@ -206,7 +210,7 @@ public class BalconyDoorClimateService {
             if (acLockedByDoor) {
                 ac.setLocked(true);
                 ac.setLockedUntilUtc(null);
-                applianceService.saveOrUpdateAppliance(ac);
+                applianceRepository.save(ac);
             }
         }
 
@@ -224,7 +228,7 @@ public class BalconyDoorClimateService {
             if (dehLockedByDoor) {
                 deh.setLocked(true);
                 deh.setLockedUntilUtc(null);
-                applianceService.saveOrUpdateAppliance(deh);
+                applianceRepository.save(deh);
             }
         }
 
@@ -244,8 +248,8 @@ public class BalconyDoorClimateService {
     }
 
     private void handleDoorClosedAfterPause(LocalDateTime utc) {
-        Optional<Appliance> acOpt = applianceService.getApplianceByCode(AC_CODE);
-        Optional<Appliance> dehOpt = applianceService.getApplianceByCode(DEH_CODE);
+        Optional<Appliance> acOpt = applianceRepository.findById(AC_CODE);
+        Optional<Appliance> dehOpt = applianceRepository.findById(DEH_CODE);
 
         Appliance ac = acOpt.orElse(null);
         Appliance deh = dehOpt.orElse(null);
@@ -253,26 +257,24 @@ public class BalconyDoorClimateService {
         Double targetAh = resolveDehTargetAh(deh);
         Double currentAh = resolveCurrentAh(deh, utc);
         Double currentTemp = resolveCurrentTemp(ac, utc);
-        Double minTempFloor = resolveMinTempFloor(ac);
 
         boolean needsHumidityRecovery = ac != null
                 && acLockedByDoor
                 && targetAh != null
                 && currentAh != null
-                && currentAh > targetAh
-                && (minTempFloor == null || currentTemp == null || currentTemp > minTempFloor);
+                && currentAh > targetAh;
 
         if (needsHumidityRecovery) {
             if (deh != null && dehLockedByDoor) {
                 deh.setLocked(true);
                 deh.setLockedUntilUtc(null);
-                applianceService.saveOrUpdateAppliance(deh);
+                applianceRepository.save(deh);
             }
 
             applianceFacade.toggle(ac, ON, utc, "balcony-door-recovery", true);
             ac.setLocked(true);
             ac.setLockedUntilUtc(null);
-            applianceService.saveOrUpdateAppliance(ac);
+            applianceRepository.save(ac);
 
             mode = Mode.RECOVERING_HUMIDITY;
             recoveryStartedUtc = utc;
@@ -285,7 +287,6 @@ public class BalconyDoorClimateService {
             data.put("ah", currentAh);
             data.put("targetAh", targetAh);
             if (currentTemp != null) data.put("temp", currentTemp);
-            if (minTempFloor != null) data.put("minTempFloor", minTempFloor);
             saveEvent(utc, "balcony-door.recovery.started", data);
             return;
         }
@@ -295,10 +296,8 @@ public class BalconyDoorClimateService {
             reason = "ac_prelocked";
         } else if (targetAh == null || currentAh == null) {
             reason = "missing_humidity_data";
-        } else if (currentAh <= targetAh) {
-            reason = "humidity_already_below_target";
         } else {
-            reason = "below_min_temp_floor";
+            reason = "humidity_already_below_target";
         }
 
         releaseDoorLocks(ac, deh, utc, false);
@@ -314,8 +313,8 @@ public class BalconyDoorClimateService {
     }
 
     private void checkRecoveryCompletion(LocalDateTime utc) {
-        Appliance ac = applianceService.getApplianceByCode(AC_CODE).orElse(null);
-        Appliance deh = applianceService.getApplianceByCode(DEH_CODE).orElse(null);
+        Appliance ac = applianceRepository.findById(AC_CODE).orElse(null);
+        Appliance deh = applianceRepository.findById(DEH_CODE).orElse(null);
 
         Double targetAh = resolveDehTargetAh(deh);
         if (targetAh != null) {
@@ -323,7 +322,6 @@ public class BalconyDoorClimateService {
         }
         Double currentAh = resolveCurrentAh(deh, utc);
         Double currentTemp = resolveCurrentTemp(ac, utc);
-        Double minTempFloor = resolveMinTempFloor(ac);
 
         String exitReason = null;
         if (ac == null || ac.getState() != ON) {
@@ -332,8 +330,6 @@ public class BalconyDoorClimateService {
             exitReason = "missing_deh_target";
         } else if (currentAh != null && currentAh <= targetAh) {
             exitReason = "humidity_reached";
-        } else if (minTempFloor != null && currentTemp != null && currentTemp <= minTempFloor) {
-            exitReason = "min_temp_floor";
         } else if (recoveryStartedUtc != null && !utc.isBefore(recoveryStartedUtc.plusMinutes(MAX_RECOVERY_MINUTES))) {
             exitReason = "max_duration";
         }
@@ -346,8 +342,8 @@ public class BalconyDoorClimateService {
 
     private void finishRecovery(LocalDateTime utc, String reason, Double currentAh, Double targetAh,
                                 Double currentTemp, boolean turnOffAcIfCool) {
-        Appliance ac = applianceService.getApplianceByCode(AC_CODE).orElse(null);
-        Appliance deh = applianceService.getApplianceByCode(DEH_CODE).orElse(null);
+        Appliance ac = applianceRepository.findById(AC_CODE).orElse(null);
+        Appliance deh = applianceRepository.findById(DEH_CODE).orElse(null);
         Long durationSec = recoveryStartedUtc != null ? Duration.between(recoveryStartedUtc, utc).getSeconds() : null;
 
         boolean shouldTurnAcOff = turnOffAcIfCool
@@ -385,7 +381,7 @@ public class BalconyDoorClimateService {
             if (turnAcOff && ac.getState() == ON) {
                 applianceFacade.toggle(ac, OFF, utc, "balcony-door-recovery-done", true);
             }
-            applianceService.saveOrUpdateAppliance(ac);
+            applianceRepository.save(ac);
         }
 
         if (deh != null && dehLockedByDoor) {
@@ -397,7 +393,7 @@ public class BalconyDoorClimateService {
                 deh.setLocked(false);
                 deh.setLockedUntilUtc(null);
             }
-            applianceService.saveOrUpdateAppliance(deh);
+            applianceRepository.save(deh);
         }
     }
 
@@ -425,13 +421,6 @@ public class BalconyDoorClimateService {
         }
         double hystOff = deh.getHysteresisOff() != null ? deh.getHysteresisOff() : 0.0;
         return deh.getSetting() - hystOff;
-    }
-
-    private Double resolveMinTempFloor(Appliance ac) {
-        if (ac == null || ac.getSetting() == null) {
-            return null;
-        }
-        return ac.getSetting() - MIN_TEMP_MARGIN_C;
     }
 
     private Double resolveCurrentAh(Appliance deh, LocalDateTime utc) {

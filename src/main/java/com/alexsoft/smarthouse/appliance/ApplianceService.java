@@ -43,6 +43,7 @@ public class ApplianceService {
     private final RequestRepository requestRepository;
     private final ApplianceFacade applianceFacade;
     private final EventRepository eventRepository;
+    private final BalconyDoorClimateService balconyDoorClimateService;
 
     @Transactional
     public void powerControl(String applianceCode) {
@@ -81,10 +82,17 @@ public class ApplianceService {
                 } else {
                     boolean onCondition = average > appliance.getSetting() + appliance.getHysteresisOn();
                     boolean offCondition = average < appliance.getSetting() - appliance.getHysteresisOff();
+                    boolean blockedByOpenDoor = ("AC".equals(appliance.getCode()) || "DEH".equals(appliance.getCode()))
+                            && balconyDoorClimateService != null
+                            && balconyDoorClimateService.isDoorOpen();
                     if (Boolean.TRUE.equals(appliance.getInverted()) ? offCondition : onCondition) {
-                        logPwrControlDecision(appliance, ON, average, utc);
-                        if (appliance.getState() != ON) {
-                            applianceFacade.toggle(appliance, ON, utc, "pwr-control", true);
+                        if (blockedByOpenDoor && appliance.getState() != ON) {
+                            LOGGER.info("Skipping {} ON because BALCONY_DOOR is open", appliance.getCode());
+                        } else {
+                            logPwrControlDecision(appliance, ON, average, utc);
+                            if (appliance.getState() != ON) {
+                                applianceFacade.toggle(appliance, ON, utc, "pwr-control", true);
+                            }
                         }
                     } else if (Boolean.TRUE.equals(appliance.getInverted()) ? onCondition : offCondition) {
                         logPwrControlDecision(appliance, OFF, average, utc);

@@ -8,6 +8,7 @@ import com.alexsoft.smarthouse.environment.IndicationRepositoryV3;
 import com.alexsoft.smarthouse.core.RequestRepository;
 import com.alexsoft.smarthouse.appliance.ApplianceFacade;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
+import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.appliance.internal.ApartmentDetailsService;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
@@ -39,6 +40,7 @@ class ApplianceServicePwrControlTest {
     @Mock RequestRepository requestRepository;
     @Mock ApplianceFacade applianceFacade;
     @Mock EventRepository eventRepository;
+    @Mock BalconyDoorClimateService balconyDoorClimateService;
 
     @InjectMocks ApplianceService applianceService;
 
@@ -356,5 +358,40 @@ class ApplianceServicePwrControlTest {
         // 09:00 EST = 14:00 UTC -> allowed to turn ON
         applianceService.powerControl("DEH", LocalDateTime.of(2026, 12, 4, 14, 0));
         verify(applianceFacade).toggle(eq(deh), eq(ON), any(), eq("pwr-control"), eq(true));
+    }
+
+    @Test
+    void acAndDeh_doNotTurnOnWhileBalconyDoorIsOpen() {
+        Appliance ac = acOff();
+        mockAcAvg(ac, 26.5); // above 25.5 ON threshold
+        when(balconyDoorClimateService.isDoorOpen()).thenReturn(true);
+
+        applianceService.powerControl("AC", LocalDateTime.of(2026, 12, 4, 15, 0));
+        verify(applianceFacade, never()).toggle(eq(ac), eq(ON), any(), any(), anyBoolean());
+
+        // Same for DEH during daytime
+        Appliance deh = new Appliance();
+        deh.setCode("DEH");
+        deh.setState(OFF, LocalDateTime.of(2026, 12, 4, 14, 0));
+        deh.setSetting(10.0);
+        deh.setHysteresisOn(0.5);
+        deh.setHysteresisOff(0.5);
+        deh.setReferenceSensors(List.of("LIVING-ROOM"));
+        deh.setMeasurementType("ah");
+        deh.setAveragePeriodMinutes(1);
+        deh.setMetricType("humidity");
+        when(applianceRepository.findById("DEH")).thenReturn(Optional.of(deh));
+        when(indicationRepositoryV3.findAvgValueByLocationIdInAndUtcTimeAfterAndMeasurementType(
+                anyList(), any(), eq("ah"))).thenReturn(Optional.of(14.0));
+        when(indicationRepositoryV3.findAvgValueByLocationIdInAndUtcTimeAfterAndMeasurementType(
+                anyList(), any(), eq("rh"))).thenReturn(Optional.of(68.0));
+
+        applianceService.powerControl("DEH", LocalDateTime.of(2026, 12, 4, 15, 0));
+        verify(applianceFacade, never()).toggle(eq(deh), eq(ON), any(), any(), anyBoolean());
+
+        // Once door closes, AC turns ON normally
+        when(balconyDoorClimateService.isDoorOpen()).thenReturn(false);
+        applianceService.powerControl("AC", LocalDateTime.of(2026, 12, 4, 15, 1));
+        verify(applianceFacade).toggle(eq(ac), eq(ON), any(), eq("pwr-control"), eq(true));
     }
 }

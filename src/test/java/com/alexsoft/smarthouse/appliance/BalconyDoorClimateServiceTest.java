@@ -1,5 +1,6 @@
 package com.alexsoft.smarthouse.appliance;
 
+import com.alexsoft.smarthouse.appliance.internal.ApplianceRepository;
 import com.alexsoft.smarthouse.core.EventRepository;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.mqtt.MqttMessageReceivedEvent;
@@ -34,7 +35,7 @@ import static org.mockito.Mockito.when;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class BalconyDoorClimateServiceTest {
 
-    @Mock ApplianceService applianceService;
+    @Mock ApplianceRepository applianceRepository;
     @Mock ApplianceFacade applianceFacade;
     @Mock IndicationServiceV3 indicationServiceV3;
     @Mock EventRepository eventRepository;
@@ -67,9 +68,9 @@ class BalconyDoorClimateServiceTest {
         deh.setMinimumOffCycleMinutes(10);
         deh.setLocked(false);
 
-        when(applianceService.getApplianceByCode("AC")).thenReturn(Optional.of(ac));
-        when(applianceService.getApplianceByCode("DEH")).thenReturn(Optional.of(deh));
-        when(applianceService.saveOrUpdateAppliance(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(applianceRepository.findById("AC")).thenReturn(Optional.of(ac));
+        when(applianceRepository.findById("DEH")).thenReturn(Optional.of(deh));
+        when(applianceRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         doAnswer(inv -> {
             Appliance app = inv.getArgument(0);
             ApplianceState next = inv.getArgument(1);
@@ -155,19 +156,25 @@ class BalconyDoorClimateServiceTest {
     }
 
     @Test
-    void recoveryAbortsOnMinTempFloorSafety() {
+    void recoveryContinuesBelowNormalTempUntilHumidityReached() {
         service.onDoorContactChanged(true, T0);
         service.evaluate(T0.plusSeconds(60));
         service.onDoorContactChanged(false, T0.plusMinutes(5));
         service.evaluate(T0.plusMinutes(5).plusSeconds(10));
         assertThat(service.getStatus(T0.plusMinutes(5).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
 
-        // Temp hits AC.setting - 1.5°C = 22.5°C while AH is still 10.4
-        ac.setActual(22.5);
+        // Temp drops well below AC.setting (21.5°C vs 24.0°C) while AH is still 10.4 -> AC keeps dehumidifying
+        ac.setActual(21.5);
         deh.setActual(10.4);
         service.evaluate(T0.plusMinutes(20));
+        assertThat(service.getStatus(T0.plusMinutes(20)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(ac.getState(), is(ON));
+        assertThat(deh.isLocked(), is(true));
 
-        assertThat(service.getStatus(T0.plusMinutes(20)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        // Once AH reaches 9.5 -> finishes and turns AC off
+        deh.setActual(9.5);
+        service.evaluate(T0.plusMinutes(25));
+        assertThat(service.getStatus(T0.plusMinutes(25)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
         assertThat(ac.getState(), is(OFF));
         assertThat(ac.isLocked(), is(false));
         assertThat(deh.isLocked(), is(false));
