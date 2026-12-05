@@ -2,8 +2,11 @@ package com.alexsoft.smarthouse.appliance;
 
 import com.alexsoft.smarthouse.appliance.internal.ApplianceRepository;
 import com.alexsoft.smarthouse.core.EventRepository;
+import com.alexsoft.smarthouse.core.GlobalSetting;
+import com.alexsoft.smarthouse.core.GlobalSettingRepository;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.mqtt.MqttMessageReceivedEvent;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,6 +42,7 @@ class BalconyDoorClimateServiceTest {
     @Mock ApplianceFacade applianceFacade;
     @Mock IndicationServiceV3 indicationServiceV3;
     @Mock EventRepository eventRepository;
+    @Mock GlobalSettingRepository globalSettingRepository;
 
     @InjectMocks BalconyDoorClimateService service;
 
@@ -292,5 +296,45 @@ class BalconyDoorClimateServiceTest {
         assertThat(service.getStatus(T0.plusMinutes(2).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
         assertThat(deh.isLocked(), is(true));
         assertThat(deh.getLockedUntilUtc(), is(T0.plusMinutes(11)));
+    }
+
+    @Test
+    void persistedStateSurvivesRestartAndTriggersAcRecoveryOnClose() {
+        AtomicReference<GlobalSetting> stored = new AtomicReference<>();
+        when(globalSettingRepository.save(any())).thenAnswer(inv -> {
+            GlobalSetting gs = inv.getArgument(0);
+            stored.set(gs);
+            return gs;
+        });
+        when(globalSettingRepository.findById(BalconyDoorClimateService.STATE_SETTING_KEY))
+                .thenAnswer(inv -> Optional.ofNullable(stored.get()));
+
+        // Instance 1 opens door and pauses AC + DEH
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        assertThat(ac.getState(), is(OFF));
+        assertThat(ac.isLocked(), is(true));
+        assertThat(deh.getState(), is(OFF));
+        assertThat(deh.isLocked(), is(true));
+
+        // Simulate pod restart: brand new instance restores persisted state
+        BalconyDoorClimateService restarted = new BalconyDoorClimateService(
+                applianceRepository, applianceFacade, indicationServiceV3, eventRepository, globalSettingRepository);
+        restarted.loadPersistedState();
+
+        assertThat(restarted.isDoorOpen(), is(true));
+        assertThat(restarted.getStatus(T0.plusMinutes(5)).mode(), is(BalconyDoorClimateService.Mode.DOOR_OPEN_PAUSED));
+
+        // Close door after restart -> starts AC humidity recovery instead of stranding locks!
+        deh.setActual(13.8);
+        restarted.onDoorContactChanged(false, T0.plusMinutes(10));
+        restarted.evaluate(T0.plusMinutes(10).plusSeconds(10));
+
+        assertThat(restarted.getStatus(T0.plusMinutes(10).plusSeconds(10)).mode(),
+                is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(ac.getState(), is(ON));
+        assertThat(ac.isLocked(), is(true));
+        assertThat(deh.getState(), is(OFF));
+        assertThat(deh.isLocked(), is(true));
     }
 }
