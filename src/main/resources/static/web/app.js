@@ -23,8 +23,10 @@
     lockPendingUntilMs: null,
     lockDebounceTimer: null,
     pendingAcSettingC: null,
+    pendingAcUnlock: false,
     acDebounceTimer: null,
     pendingDehSettingAh: null,
+    pendingDehUnlock: false,
     dehDebounceTimer: null
   };
 
@@ -230,6 +232,11 @@
       if (state.pendingAcSettingC != null && nextData.appliances && nextData.appliances.AC) {
         const ac = nextData.appliances.AC;
         ac.setting = state.pendingAcSettingC;
+        if (state.pendingAcUnlock) {
+          ac.locked = false;
+          ac.lockedUntilUtc = null;
+          ac.lockedRemainingSeconds = null;
+        }
         if (ac.state === 'ON' && ac.hysteresisOff != null) {
           ac.target = ac.setting - ac.hysteresisOff;
         } else if (ac.hysteresisOn != null) {
@@ -239,6 +246,11 @@
       if (state.pendingDehSettingAh != null && nextData.appliances && nextData.appliances.DEH) {
         const deh = nextData.appliances.DEH;
         deh.setting = state.pendingDehSettingAh;
+        if (state.pendingDehUnlock) {
+          deh.locked = false;
+          deh.lockedUntilUtc = null;
+          deh.lockedRemainingSeconds = null;
+        }
         if (deh.state === 'ON' && deh.hysteresisOff != null) {
           deh.target = deh.setting - deh.hysteresisOff;
         } else if (deh.hysteresisOn != null) {
@@ -276,7 +288,22 @@
     }
   }
 
-  async function turnOffAndLockIndefinitely(code) {
+  function isApplianceOffLocked(app) {
+    return Boolean(app && app.state !== 'ON' && app.locked && !app.lockedUntilUtc);
+  }
+
+  async function toggleOffAndLockIndefinitely(code) {
+    const app = state.data && state.data.appliances && state.data.appliances[code];
+    if (isApplianceOffLocked(app)) {
+      try {
+        await patchApplianceRaw(code, { locked: false, lockedUntil: 'null' });
+        await fetchState();
+        showToast(`${applianceLabel(code)} resumed`);
+      } catch (err) {
+        showToast(`Failed to resume ${applianceLabel(code)}`);
+      }
+      return;
+    }
     try {
       await patchApplianceRaw(code, { state: 'OFF' });
       await patchApplianceRaw(code, { locked: true, lockedUntil: 'null' });
@@ -291,13 +318,21 @@
     const ac = state.data && state.data.appliances && state.data.appliances.AC;
     if (!ac || ac.setting == null) return;
 
+    const shouldUnlock = state.pendingAcUnlock || isApplianceOffLocked(ac);
+
     if (state.useFahrenheit) {
       const baseC = state.pendingAcSettingC != null ? state.pendingAcSettingC : ac.setting;
       const currentF = Math.round(cToF(baseC));
       const nextF = currentF + (direction === '+' ? 1 : -1);
       const nextC = fToC(nextF);
       state.pendingAcSettingC = nextC;
+      state.pendingAcUnlock = shouldUnlock;
       ac.setting = nextC;
+      if (shouldUnlock) {
+        ac.locked = false;
+        ac.lockedUntilUtc = null;
+        ac.lockedRemainingSeconds = null;
+      }
       if (ac.state === 'ON' && ac.hysteresisOff != null) {
         ac.target = nextC - ac.hysteresisOff;
       } else if (ac.hysteresisOn != null) {
@@ -308,11 +343,19 @@
       clearTimeout(state.acDebounceTimer);
       state.acDebounceTimer = setTimeout(async () => {
         const toSend = state.pendingAcSettingC;
+        const unlock = state.pendingAcUnlock;
         state.pendingAcSettingC = null;
-        await patchAppliance('AC', { setting: toSend });
+        state.pendingAcUnlock = false;
+        const body = unlock
+          ? { setting: toSend, locked: false, lockedUntil: 'null' }
+          : { setting: toSend };
+        await patchAppliance('AC', body);
       }, 280);
     } else {
-      patchAppliance('AC', { setting: direction });
+      const body = shouldUnlock
+        ? { setting: direction, locked: false, lockedUntil: 'null' }
+        : { setting: direction };
+      patchAppliance('AC', body);
     }
   }
 
@@ -320,6 +363,7 @@
     const deh = state.data && state.data.appliances && state.data.appliances.DEH;
     if (!deh || deh.setting == null) return;
 
+    const shouldUnlock = state.pendingDehUnlock || isApplianceOffLocked(deh);
     const refTempC = resolveDehRefTempC();
     const baseAh = state.pendingDehSettingAh != null ? state.pendingDehSettingAh : deh.setting;
     const currentRh = Math.round(ahToRh(baseAh, refTempC));
@@ -327,7 +371,13 @@
     const nextAh = rhToAh(nextRh, refTempC);
 
     state.pendingDehSettingAh = nextAh;
+    state.pendingDehUnlock = shouldUnlock;
     deh.setting = nextAh;
+    if (shouldUnlock) {
+      deh.locked = false;
+      deh.lockedUntilUtc = null;
+      deh.lockedRemainingSeconds = null;
+    }
     if (deh.state === 'ON' && deh.hysteresisOff != null) {
       deh.target = nextAh - deh.hysteresisOff;
     } else if (deh.hysteresisOn != null) {
@@ -338,8 +388,13 @@
     clearTimeout(state.dehDebounceTimer);
     state.dehDebounceTimer = setTimeout(async () => {
       const toSend = state.pendingDehSettingAh;
+      const unlock = state.pendingDehUnlock;
       state.pendingDehSettingAh = null;
-      await patchAppliance('DEH', { setting: toSend });
+      state.pendingDehUnlock = false;
+      const body = unlock
+        ? { setting: toSend, locked: false, lockedUntil: 'null' }
+        : { setting: toSend };
+      await patchAppliance('DEH', body);
     }, 280);
   }
 
@@ -388,7 +443,7 @@
     const ac = d.appliances && d.appliances.AC;
     if (ac) {
       const isOn = ac.state === 'ON';
-      const isOffLocked = !isOn && Boolean(ac.locked) && !ac.lockedUntilUtc;
+      const isOffLocked = isApplianceOffLocked(ac);
       el.acCard.classList.toggle('state-on', isOn);
       el.acActualValue.textContent = formatTemp(ac.actual, 1);
       el.acActualUnit.textContent = tempUnit();
@@ -398,12 +453,11 @@
       el.acTargetDir.textContent = isOn ? 'OFF AT' : 'ON AT';
       el.acTargetValue.textContent = ac.target != null ? `${formatTemp(ac.target, 1)}${tempUnit()}` : '--';
 
-      if (isOn) {
+      if (isOffLocked) {
+        el.acStatusPill.className = 'status-pill hidden';
+      } else if (isOn) {
         el.acStatusPill.textContent = 'COOLING';
         el.acStatusPill.className = 'status-pill status-cooling';
-      } else if (isOffLocked) {
-        el.acStatusPill.textContent = 'OFF';
-        el.acStatusPill.className = 'status-pill status-poor';
       } else {
         el.acStatusPill.textContent = 'IDLE';
         el.acStatusPill.className = 'status-pill status-idle';
@@ -412,6 +466,7 @@
       el.acPowerBtn.textContent = isOn ? 'AC ON' : 'AC OFF';
       el.acPowerBtn.className = 'power-btn' + (isOn ? ' is-on-ac' : '');
       el.acOffBtn.classList.toggle('is-off-locked', isOffLocked);
+      el.acOffBtn.title = isOffLocked ? 'Resume AC auto control (unlock)' : 'Turn off AC and lock indefinitely';
 
       renderLockButton(el.acLockBtn, el.acLockLabel, ac);
     }
@@ -467,13 +522,12 @@
       const actualAhStr = deh.actual != null ? deh.actual.toFixed(1) : '--';
       el.dehTargetStrip.title = `AH ${actualAhStr} · SET ${setAhStr} · ${isOn ? 'OFF AT' : 'ON AT'} ${targetAhStr} mg/m³`;
 
-      const isOffLocked = !isOn && Boolean(deh.locked) && !deh.lockedUntilUtc;
-      if (isOn) {
+      const isOffLocked = isApplianceOffLocked(deh);
+      if (isOffLocked) {
+        el.dehStatusPill.className = 'status-pill hidden';
+      } else if (isOn) {
         el.dehStatusPill.textContent = 'RUNNING';
         el.dehStatusPill.className = 'status-pill status-good';
-      } else if (isOffLocked) {
-        el.dehStatusPill.textContent = 'OFF';
-        el.dehStatusPill.className = 'status-pill status-poor';
       } else {
         el.dehStatusPill.textContent = 'IDLE';
         el.dehStatusPill.className = 'status-pill status-idle';
@@ -482,6 +536,7 @@
       el.dehPowerBtn.textContent = isOn ? 'DEHUMIDIFIER ON' : 'DEHUMIDIFIER OFF';
       el.dehPowerBtn.className = 'power-btn' + (isOn ? ' is-on-deh' : '');
       el.dehOffBtn.classList.toggle('is-off-locked', isOffLocked);
+      el.dehOffBtn.title = isOffLocked ? 'Resume Dehumidifier auto control (unlock)' : 'Turn off Dehumidifier and lock indefinitely';
 
       renderLockButton(el.dehLockBtn, el.dehLockLabel, deh);
     }
@@ -846,7 +901,7 @@
     if (!ac) return;
     patchAppliance('AC', { state: ac.state === 'ON' ? 'OFF' : 'ON' });
   });
-  el.acOffBtn.addEventListener('click', () => turnOffAndLockIndefinitely('AC'));
+  el.acOffBtn.addEventListener('click', () => toggleOffAndLockIndefinitely('AC'));
   el.acLockBtn.addEventListener('click', () => openLockModal('AC'));
 
   el.dehDownBtn.addEventListener('click', () => adjustDehSetting('-'));
@@ -856,7 +911,7 @@
     if (!deh) return;
     patchAppliance('DEH', { state: deh.state === 'ON' ? 'OFF' : 'ON' });
   });
-  el.dehOffBtn.addEventListener('click', () => turnOffAndLockIndefinitely('DEH'));
+  el.dehOffBtn.addEventListener('click', () => toggleOffAndLockIndefinitely('DEH'));
   el.dehLockBtn.addEventListener('click', () => openLockModal('DEH'));
 
   el.fanPowerBtn.addEventListener('click', () => {
