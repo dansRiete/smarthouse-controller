@@ -72,10 +72,14 @@
     acActualUnit: document.getElementById('acActualUnit'),
     acSetValue: document.getElementById('acSetValue'),
     acHystBar: document.getElementById('acHystBar'),
+    acLowDelta: document.getElementById('acLowDelta'),
     acOffAtLabel: document.getElementById('acOffAtLabel'),
     acOnAtLabel: document.getElementById('acOnAtLabel'),
+    acHighDelta: document.getElementById('acHighDelta'),
     acHystMid: document.getElementById('acHystMid'),
     acHystDot: document.getElementById('acHystDot'),
+    acHystChevLeft: document.getElementById('acHystChevLeft'),
+    acHystChevRight: document.getElementById('acHystChevRight'),
     acDownBtn: document.getElementById('acDownBtn'),
     acUpBtn: document.getElementById('acUpBtn'),
     acPowerBtn: document.getElementById('acPowerBtn'),
@@ -94,10 +98,14 @@
     dehTargetStrip: document.getElementById('dehTargetStrip'),
     dehSetValue: document.getElementById('dehSetValue'),
     dehHystBar: document.getElementById('dehHystBar'),
+    dehLowDelta: document.getElementById('dehLowDelta'),
     dehOffAtLabel: document.getElementById('dehOffAtLabel'),
     dehOnAtLabel: document.getElementById('dehOnAtLabel'),
+    dehHighDelta: document.getElementById('dehHighDelta'),
     dehHystMid: document.getElementById('dehHystMid'),
     dehHystDot: document.getElementById('dehHystDot'),
+    dehHystChevLeft: document.getElementById('dehHystChevLeft'),
+    dehHystChevRight: document.getElementById('dehHystChevRight'),
     roomHumInline: document.getElementById('roomHumInline'),
     dehDownBtn: document.getElementById('dehDownBtn'),
     dehUpBtn: document.getElementById('dehUpBtn'),
@@ -459,23 +467,50 @@
     return h >= 22 || h < 9;
   }
 
-  function updateHystBar(barEl, midEl, dotEl, lowVal, setVal, highVal, actualVal, activeCls, isOffLocked) {
-    barEl.classList.toggle('is-off-locked', isOffLocked);
+  function updateHystBar(els, lowVal, setVal, highVal, actualVal, activeCls, isOffLocked, lowDeltaText, highDeltaText) {
+    els.bar.classList.toggle('is-off-locked', isOffLocked);
     const span = (highVal != null && lowVal != null) ? (highVal - lowVal) : 0;
     if (span > 0 && setVal != null) {
       const midPct = Math.max(5, Math.min(95, ((setVal - lowVal) / span) * 100));
-      midEl.style.left = `${midPct.toFixed(1)}%`;
+      els.mid.style.left = `${midPct.toFixed(1)}%`;
     } else {
-      midEl.style.left = '50%';
+      els.mid.style.left = '50%';
     }
 
+    els.lowDelta.classList.add('hidden');
+    els.highDelta.classList.add('hidden');
+    els.chevLeft.classList.add('hidden');
+    els.chevRight.classList.add('hidden');
+
     if (isOffLocked || actualVal == null || span <= 0) {
-      dotEl.className = 'hyst-dot hidden';
+      els.dot.className = 'hyst-dot hidden';
       return;
     }
+
+    const eps = 0.001;
+    if (actualVal < lowVal - eps) {
+      els.dot.className = 'hyst-dot hidden';
+      els.chevLeft.classList.remove('hidden');
+      if (lowDeltaText) {
+        els.lowDelta.textContent = lowDeltaText;
+        els.lowDelta.classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (actualVal > highVal + eps) {
+      els.dot.className = 'hyst-dot hidden';
+      els.chevRight.classList.remove('hidden');
+      if (highDeltaText) {
+        els.highDelta.textContent = highDeltaText;
+        els.highDelta.classList.remove('hidden');
+      }
+      return;
+    }
+
     const pct = Math.max(0, Math.min(100, ((actualVal - lowVal) / span) * 100));
-    dotEl.style.left = `${pct.toFixed(1)}%`;
-    dotEl.className = `hyst-dot ${activeCls}`;
+    els.dot.style.left = `${pct.toFixed(1)}%`;
+    els.dot.className = `hyst-dot ${activeCls}`;
   }
 
   function render() {
@@ -521,10 +556,23 @@
       const acHigh = ac.setting != null ? ac.setting + (ac.hysteresisOn ?? 0.5) : null;
       el.acOffAtLabel.textContent = acLow != null ? `${formatTemp(acLow, 1)}°` : '--°';
       el.acOnAtLabel.textContent = acHigh != null ? `${formatTemp(acHigh, 1)}°` : '--°';
+      let acLowDeltaText = '';
+      let acHighDeltaText = '';
+      if (ac.actual != null && acLow != null && ac.actual < acLow) {
+        const diff = state.useFahrenheit ? (cToF(acLow) - cToF(ac.actual)) : (acLow - ac.actual);
+        if (diff >= 0.05) acLowDeltaText = `-${diff.toFixed(1)}°`;
+      } else if (ac.actual != null && acHigh != null && ac.actual > acHigh) {
+        const diff = state.useFahrenheit ? (cToF(ac.actual) - cToF(acHigh)) : (ac.actual - acHigh);
+        if (diff >= 0.05) acHighDeltaText = `+${diff.toFixed(1)}°`;
+      }
       updateHystBar(
-        el.acHystBar, el.acHystMid, el.acHystDot,
+        {
+          bar: el.acHystBar, mid: el.acHystMid, dot: el.acHystDot,
+          chevLeft: el.acHystChevLeft, chevRight: el.acHystChevRight,
+          lowDelta: el.acLowDelta, highDelta: el.acHighDelta
+        },
         acLow, ac.setting, acHigh, ac.actual,
-        'ac-on', isOffLocked
+        'ac-on', isOffLocked, acLowDeltaText, acHighDeltaText
       );
 
       if (isOffLocked) {
@@ -597,10 +645,24 @@
         ? `${highRh}%${showAh && dehHighAh != null ? `(${formatAhShort(dehHighAh)})` : ''}`
         : '--%';
 
+      let dehLowDeltaText = '';
+      let dehHighDeltaText = '';
+      const actualRhLive = deh.actualRh != null ? deh.actualRh : (deh.actual != null ? ahToRh(deh.actual, liveTempC) : null);
+      if (deh.actual != null && dehLowAh != null && deh.actual < dehLowAh && actualRhLive != null && lowRh != null) {
+        const diffPct = Math.round(lowRh - actualRhLive);
+        if (diffPct >= 1) dehLowDeltaText = `-${diffPct}%`;
+      } else if (deh.actual != null && dehHighAh != null && deh.actual > dehHighAh && actualRhLive != null && highRh != null) {
+        const diffPct = Math.round(actualRhLive - highRh);
+        if (diffPct >= 1) dehHighDeltaText = `+${diffPct}%`;
+      }
       updateHystBar(
-        el.dehHystBar, el.dehHystMid, el.dehHystDot,
+        {
+          bar: el.dehHystBar, mid: el.dehHystMid, dot: el.dehHystDot,
+          chevLeft: el.dehHystChevLeft, chevRight: el.dehHystChevRight,
+          lowDelta: el.dehLowDelta, highDelta: el.dehHighDelta
+        },
         dehLowAh, deh.setting, dehHighAh, deh.actual,
-        'deh-on', isOffLocked
+        'deh-on', isOffLocked, dehLowDeltaText, dehHighDeltaText
       );
 
       if (isOffLocked) {

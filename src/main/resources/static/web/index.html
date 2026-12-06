@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
   <div class="web-shell">
@@ -56,12 +56,16 @@
             <span class="target-item">SET <strong id="acSetValue">--</strong></span>
           </div>
           <div id="acHystBar" class="hyst-bar">
+            <span id="acLowDelta" class="hyst-delta delta-ac hidden"></span>
             <span id="acOffAtLabel" class="hyst-end">--°</span>
             <div class="hyst-track">
               <div id="acHystMid" class="hyst-mid" style="left:50%"></div>
-              <div id="acHystDot" class="hyst-dot idle hidden" style="left:50%"></div>
+              <div id="acHystDot" class="hyst-dot ac-on hidden" style="left:50%"></div>
+              <div id="acHystChevLeft" class="hyst-chev chev-ac hidden" style="left:4%"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M9.5 1.5L2.5 6l7 4.5z"/></svg></div>
+              <div id="acHystChevRight" class="hyst-chev chev-ac hidden" style="left:96%"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1.5L9.5 6l-7 4.5z"/></svg></div>
             </div>
             <span id="acOnAtLabel" class="hyst-end">--°</span>
+            <span id="acHighDelta" class="hyst-delta delta-ac hidden"></span>
           </div>
         </div>
 
@@ -104,12 +108,16 @@
             <span class="target-item">SET <strong id="dehSetValue">--%</strong></span>
           </div>
           <div id="dehHystBar" class="hyst-bar" title="">
+            <span id="dehLowDelta" class="hyst-delta delta-deh hidden"></span>
             <span id="dehOffAtLabel" class="hyst-end">--%</span>
             <div class="hyst-track">
               <div id="dehHystMid" class="hyst-mid" style="left:50%"></div>
-              <div id="dehHystDot" class="hyst-dot idle hidden" style="left:50%"></div>
+              <div id="dehHystDot" class="hyst-dot deh-on hidden" style="left:50%"></div>
+              <div id="dehHystChevLeft" class="hyst-chev chev-deh hidden" style="left:4%"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M9.5 1.5L2.5 6l7 4.5z"/></svg></div>
+              <div id="dehHystChevRight" class="hyst-chev chev-deh hidden" style="left:96%"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1.5L9.5 6l-7 4.5z"/></svg></div>
             </div>
             <span id="dehOnAtLabel" class="hyst-end">--%</span>
+            <span id="dehHighDelta" class="hyst-delta delta-deh hidden"></span>
           </div>
         </div>
 
@@ -208,6 +216,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=11"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>

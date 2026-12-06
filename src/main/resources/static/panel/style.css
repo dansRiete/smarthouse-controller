@@ -469,11 +469,11 @@ html, body {
 .hyst-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 
 .hyst-bar-ac {
-  width: min(260px, 84%);
+  width: min(290px, 90%);
   margin-top: 6px;
 }
 
@@ -532,6 +532,43 @@ html, body {
 .hyst-dot.idle {
   background: rgba(148, 163, 184, 0.70);
   box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.14);
+}
+
+.hyst-chev {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hyst-chev svg {
+  width: 14px;
+  height: 14px;
+}
+
+.chev-ac { color: rgba(56, 189, 248, 0.85); }
+.chev-deh { color: rgba(34, 197, 94, 0.85); }
+
+.hyst-delta {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.delta-ac {
+  color: rgba(56, 189, 248, 0.90);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.delta-deh {
+  color: rgba(34, 197, 94, 0.90);
+  background: rgba(34, 197, 94, 0.12);
 }
 
 /* Touch Steppers & Power Buttons */
@@ -718,7 +755,7 @@ html, body {
 
 .deh-secondary {
   flex: 1;
-  max-width: 235px;
+  max-width: 265px;
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -388,8 +388,8 @@ html, body {
 .hyst-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: min(290px, 88%);
+  gap: 8px;
+  width: min(320px, 92%);
   margin-top: 8px;
 }
 
@@ -443,6 +443,43 @@ html, body {
 .hyst-dot.idle {
   background: rgba(148, 163, 184, 0.70);
   box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.14);
+}
+
+.hyst-chev {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hyst-chev svg {
+  width: 14px;
+  height: 14px;
+}
+
+.chev-ac { color: rgba(56, 189, 248, 0.85); }
+.chev-deh { color: rgba(34, 197, 94, 0.85); }
+
+.hyst-delta {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.delta-ac {
+  color: rgba(56, 189, 248, 0.90);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.delta-deh {
+  color: rgba(34, 197, 94, 0.90);
+  background: rgba(34, 197, 94, 0.12);
 }
 
 /* Controls & Buttons (Uniform 50px height across AC and Humidity) */
