@@ -485,7 +485,7 @@
     els.chevLeft.classList.add('hidden');
     els.chevRight.classList.add('hidden');
 
-    if (isOffLocked || actualVal == null || span <= 0) {
+    if (actualVal == null || span <= 0) {
       els.dot.className = 'hyst-dot hidden';
       return;
     }
@@ -711,13 +711,15 @@
   }
 
   function renderDoorBanners(door, liveTempC, currentAh) {
+    // Keep all balcony-door notifications exclusively on the AC tile
+    el.dehDoorBanner.className = 'door-banner hidden';
+    el.dehDoorBanner.textContent = '';
+    setDoorBannerFill(el.dehDoorBanner, 0);
+
     if (!door || !door.mode || door.mode === 'NORMAL') {
       el.acDoorBanner.className = 'door-banner hidden';
       el.acDoorBanner.textContent = '';
       setDoorBannerFill(el.acDoorBanner, 0);
-      el.dehDoorBanner.className = 'door-banner hidden';
-      el.dehDoorBanner.textContent = '';
-      setDoorBannerFill(el.dehDoorBanner, 0);
       return;
     }
 
@@ -730,16 +732,10 @@
       el.acDoorBanner.textContent = msg;
       el.acDoorBanner.className = 'door-banner door-banner-grace';
       setDoorBannerFill(el.acDoorBanner, fillPct);
-      el.dehDoorBanner.textContent = msg;
-      el.dehDoorBanner.className = 'door-banner door-banner-grace';
-      setDoorBannerFill(el.dehDoorBanner, fillPct);
     } else if (door.mode === 'DOOR_OPEN_PAUSED') {
-      el.acDoorBanner.textContent = 'BALCONY OPEN · AC PAUSED';
+      el.acDoorBanner.textContent = 'BALCONY OPEN · AC & DEHUMIDIFIER PAUSED';
       el.acDoorBanner.className = 'door-banner door-banner-paused';
       setDoorBannerFill(el.acDoorBanner, 0);
-      el.dehDoorBanner.textContent = 'BALCONY OPEN · DEHUMIDIFIER PAUSED';
-      el.dehDoorBanner.className = 'door-banner door-banner-paused';
-      setDoorBannerFill(el.dehDoorBanner, 0);
     } else if (door.mode === 'RECOVERING_HUMIDITY') {
       let fillPct = 6;
       if (door.recoveryStartAh != null && door.recoveryTargetAh != null && currentAh != null) {
@@ -754,14 +750,9 @@
       el.acDoorBanner.textContent = `AC HUMIDITY RECOVERY${targetStr}`;
       el.acDoorBanner.className = 'door-banner door-banner-recovery';
       setDoorBannerFill(el.acDoorBanner, fillPct);
-      el.dehDoorBanner.textContent = 'DEHUMIDIFIER PAUSED · AC RECOVERING';
-      el.dehDoorBanner.className = 'door-banner door-banner-recovery';
-      setDoorBannerFill(el.dehDoorBanner, fillPct);
     } else {
       el.acDoorBanner.className = 'door-banner hidden';
       setDoorBannerFill(el.acDoorBanner, 0);
-      el.dehDoorBanner.className = 'door-banner hidden';
-      setDoorBannerFill(el.dehDoorBanner, 0);
     }
   }
 
