@@ -538,16 +538,19 @@ html, body {
 .hyst-chev {
   position: absolute;
   top: 50%;
-  width: 14px;
+  width: 12px;
   height: 14px;
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
+.hyst-chev-left { left: -1px; }
+.hyst-chev-right { right: -1px; }
+
 .hyst-chev svg {
-  width: 14px;
+  width: 12px;
   height: 14px;
 }
 

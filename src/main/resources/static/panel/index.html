@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <title>SmartHouse Panel</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -64,8 +64,8 @@
             <div class="hyst-track">
               <div id="acHystMid" class="hyst-mid" style="left:50%"></div>
               <div id="acHystDot" class="hyst-dot ac-on hidden" style="left:50%"></div>
-              <div id="acHystChevLeft" class="hyst-chev chev-ac hidden" style="left:4%"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M9.5 1.5L2.5 6l7 4.5z"/></svg></div>
-              <div id="acHystChevRight" class="hyst-chev chev-ac hidden" style="left:96%"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1.5L9.5 6l-7 4.5z"/></svg></div>
+              <div id="acHystChevLeft" class="hyst-chev hyst-chev-left chev-ac hidden"><svg viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path d="M9.5 1L0 6l9.5 5z"/></svg></div>
+              <div id="acHystChevRight" class="hyst-chev hyst-chev-right chev-ac hidden"><svg viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path d="M0.5 1L10 6l-9.5 5z"/></svg></div>
             </div>
             <span id="acOnAtLabel" class="hyst-end">--°</span>
             <span id="acHighDelta" class="hyst-delta delta-ac hidden"></span>
@@ -117,8 +117,8 @@
                 <div class="hyst-track">
                   <div id="dehHystMid" class="hyst-mid" style="left:50%"></div>
                   <div id="dehHystDot" class="hyst-dot deh-on hidden" style="left:50%"></div>
-                  <div id="dehHystChevLeft" class="hyst-chev chev-deh hidden" style="left:4%"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M9.5 1.5L2.5 6l7 4.5z"/></svg></div>
-                  <div id="dehHystChevRight" class="hyst-chev chev-deh hidden" style="left:96%"><svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1.5L9.5 6l-7 4.5z"/></svg></div>
+                  <div id="dehHystChevLeft" class="hyst-chev hyst-chev-left chev-deh hidden"><svg viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path d="M9.5 1L0 6l9.5 5z"/></svg></div>
+                  <div id="dehHystChevRight" class="hyst-chev hyst-chev-right chev-deh hidden"><svg viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path d="M0.5 1L10 6l-9.5 5z"/></svg></div>
                 </div>
                 <span id="dehOnAtLabel" class="hyst-end">--%</span>
                 <span id="dehHighDelta" class="hyst-delta delta-deh hidden"></span>
@@ -223,6 +223,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=18"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>
