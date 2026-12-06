@@ -308,8 +308,17 @@ html, body {
 }
 
 .pill-btn-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 5px 10px;
   letter-spacing: 0.03em;
+}
+
+.power-icon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
 }
 
 .pill-btn-off.is-off-locked {

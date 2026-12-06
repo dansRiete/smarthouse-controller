@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <title>SmartHouse Panel</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -41,7 +41,7 @@
             <span id="acStatusPill" class="status-pill status-idle">IDLE</span>
           </div>
           <div class="card-header-actions">
-            <button id="acOffBtn" class="pill-btn pill-btn-off" type="button" title="Turn off AC and lock indefinitely">⏻ OFF</button>
+            <button id="acOffBtn" class="pill-btn pill-btn-off" type="button" title="Turn off AC and lock indefinitely"><svg class="power-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg><span>OFF</span></button>
             <button id="acLockBtn" class="pill-btn" type="button">
               <span id="acLockLabel">Unlocked</span>
             </button>
@@ -88,7 +88,7 @@
               <span id="dehQuietPill" class="status-pill status-quiet hidden" title="Dehumidifier auto-start paused 22:00–09:00">QUIET</span>
             </div>
             <div class="card-header-actions">
-              <button id="dehOffBtn" class="pill-btn pill-btn-off" type="button" title="Turn off Dehumidifier and lock indefinitely">⏻ OFF</button>
+              <button id="dehOffBtn" class="pill-btn pill-btn-off" type="button" title="Turn off Dehumidifier and lock indefinitely"><svg class="power-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg><span>OFF</span></button>
               <button id="dehLockBtn" class="pill-btn" type="button">
                 <span id="dehLockLabel">Unlocked</span>
               </button>
@@ -215,6 +215,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

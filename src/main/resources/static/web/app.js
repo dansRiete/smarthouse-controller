@@ -497,7 +497,7 @@
       updateHystBar(
         el.acHystBar, el.acHystMid, el.acHystDot,
         acLow, ac.setting, acHigh, ac.actual,
-        isOn ? 'ac-on' : 'idle', isOffLocked
+        'ac-on', isOffLocked
       );
 
       if (isOffLocked) {
@@ -578,7 +578,7 @@
       updateHystBar(
         el.dehHystBar, el.dehHystMid, el.dehHystDot,
         dehLowAh, deh.setting, dehHighAh, deh.actual,
-        isOn ? 'deh-on' : 'idle', isOffLocked
+        'deh-on', isOffLocked
       );
 
       const setAhStr = deh.setting != null ? deh.setting.toFixed(2) : '--';
