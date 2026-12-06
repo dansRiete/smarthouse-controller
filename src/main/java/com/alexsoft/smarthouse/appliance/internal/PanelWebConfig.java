@@ -11,5 +11,7 @@ public class PanelWebConfig implements WebMvcConfigurer {
     public void addViewControllers(ViewControllerRegistry registry) {
         registry.addRedirectViewController("/panel", "/panel/");
         registry.addViewController("/panel/").setViewName("forward:/panel/index.html");
+        registry.addRedirectViewController("/web", "/web/");
+        registry.addViewController("/web/").setViewName("forward:/web/index.html");
     }
 }
