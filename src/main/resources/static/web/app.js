@@ -93,10 +93,12 @@
     return Math.round(((f - 32.0) * 5.0 / 9.0) * 100) / 100;
   }
 
-  // Magnus-Tetens saturation absolute humidity (g/m³, labeled mg/m³ in SmartHouse)
+  // Saturation absolute humidity (g/m³, labeled mg/m³ in SmartHouse),
+  // matching TempUtils.calculateAbsoluteHumidity / calculateRelativeHumidityV2:
+  // ah = 6.112 * exp(17.67 * T / (243.5 + T)) * rh * 2.1674 / (273.15 + T)
   function satAhAtTempC(tempC) {
     const es = 6.112 * Math.exp((17.67 * tempC) / (tempC + 243.5));
-    return (2.1674 * es) / (273.15 + tempC);
+    return (216.74 * es) / (273.15 + tempC);
   }
 
   function ahToRh(ah, tempC) {
@@ -213,7 +215,27 @@
     try {
       const resp = await fetch('../panel/state', { cache: 'no-store' });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      state.data = await resp.json();
+      const nextData = await resp.json();
+      // Preserve in-flight optimistic stepper values if a background poll returns mid-debounce
+      if (state.pendingAcSettingC != null && nextData.appliances && nextData.appliances.AC) {
+        const ac = nextData.appliances.AC;
+        ac.setting = state.pendingAcSettingC;
+        if (ac.state === 'ON' && ac.hysteresisOff != null) {
+          ac.target = ac.setting - ac.hysteresisOff;
+        } else if (ac.hysteresisOn != null) {
+          ac.target = ac.setting + ac.hysteresisOn;
+        }
+      }
+      if (state.pendingDehSettingAh != null && nextData.appliances && nextData.appliances.DEH) {
+        const deh = nextData.appliances.DEH;
+        deh.setting = state.pendingDehSettingAh;
+        if (deh.state === 'ON' && deh.hysteresisOff != null) {
+          deh.target = deh.setting - deh.hysteresisOff;
+        } else if (deh.hysteresisOn != null) {
+          deh.target = deh.setting + deh.hysteresisOn;
+        }
+      }
+      state.data = nextData;
       state.backoffMs = basePollInterval();
       setConnStatus(true);
       render();
