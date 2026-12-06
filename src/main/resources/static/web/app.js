@@ -9,6 +9,7 @@
   const GRAFANA_DASHBOARD_SLUG = '/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
   const VALID_RANGES = new Set(['1h', '3h', '6h', '12h', '24h', '2d']);
   const DEFAULT_REF_TEMP_C = 23.5;
+  const DEH_AH_REVEAL_MS = 5000;
 
   const savedRange = localStorage.getItem('web.chartRange') || '6h';
 
@@ -27,7 +28,9 @@
     acDebounceTimer: null,
     pendingDehSettingAh: null,
     pendingDehUnlock: false,
-    dehDebounceTimer: null
+    dehDebounceTimer: null,
+    showDehAhUntilMs: 0,
+    dehAhHideTimer: null
   };
 
   const el = {
@@ -377,6 +380,12 @@
 
     state.pendingDehSettingAh = nextAh;
     state.pendingDehUnlock = shouldUnlock;
+    state.showDehAhUntilMs = Date.now() + DEH_AH_REVEAL_MS;
+    clearTimeout(state.dehAhHideTimer);
+    state.dehAhHideTimer = setTimeout(() => {
+      state.showDehAhUntilMs = 0;
+      render();
+    }, DEH_AH_REVEAL_MS);
     deh.setting = nextAh;
     if (shouldUnlock) {
       deh.locked = false;
@@ -518,12 +527,13 @@
       el.dehActualRh.textContent = rhHero != null ? `${rhHero}` : '--';
       el.dehHeroRow.title = deh.actual != null ? `Absolute humidity: ${deh.actual.toFixed(1)} mg/m³` : '';
 
+      const showAh = Date.now() < state.showDehAhUntilMs;
       el.dehSetValue.textContent = setRh != null
-        ? `${setRh}%${deh.setting != null ? `(${formatAhShort(deh.setting)})` : ''}`
+        ? `${setRh}%${showAh && deh.setting != null ? `(${formatAhShort(deh.setting)})` : ''}`
         : '--%';
       el.dehTargetDir.textContent = isOn ? 'OFF AT' : 'ON AT';
       el.dehTargetValue.textContent = targetRh != null
-        ? `${targetRh}%${deh.target != null ? `(${formatAhShort(deh.target)})` : ''}`
+        ? `${targetRh}%${showAh && deh.target != null ? `(${formatAhShort(deh.target)})` : ''}`
         : '--%';
 
       const setAhStr = deh.setting != null ? deh.setting.toFixed(2) : '--';
