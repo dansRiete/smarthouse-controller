@@ -53,7 +53,6 @@
 
     dehCard: document.getElementById('dehCard'),
     dehStatusPill: document.getElementById('dehStatusPill'),
-    dehPowerPill: document.getElementById('dehPowerPill'),
     dehQuietPill: document.getElementById('dehQuietPill'),
     dehLockBtn: document.getElementById('dehLockBtn'),
     dehLockLabel: document.getElementById('dehLockLabel'),
@@ -183,6 +182,10 @@
     return { text: `${days} days ago`, fresh: false, old: true, tooltip: `Last BREEZE: ${localTime}` };
   }
 
+  function applianceLabel(code) {
+    return code === 'DEH' ? 'DEHUMIDIFIER' : code;
+  }
+
   function showToast(msg) {
     el.toast.textContent = msg;
     el.toast.classList.remove('hidden');
@@ -257,7 +260,7 @@
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       await fetchState();
     } catch (err) {
-      showToast(`Failed to update ${code}`);
+      showToast(`Failed to update ${applianceLabel(code)}`);
     }
   }
 
@@ -431,17 +434,10 @@
       const actualAhStr = deh.actual != null ? deh.actual.toFixed(1) : '--';
       el.dehTargetStrip.title = `AH ${actualAhStr} · SET ${setAhStr} · ${isOn ? 'OFF AT' : 'ON AT'} ${targetAhStr} mg/m³`;
 
-      if (d.dehPowerWatts != null) {
-        el.dehPowerPill.textContent = `${Math.round(d.dehPowerWatts)}W`;
-        el.dehPowerPill.classList.remove('hidden');
-      } else {
-        el.dehPowerPill.classList.add('hidden');
-      }
-
       el.dehStatusPill.textContent = isOn ? 'RUNNING' : 'OFF';
       el.dehStatusPill.className = 'status-pill ' + (isOn ? 'status-good' : 'status-idle');
 
-      el.dehPowerBtn.textContent = isOn ? 'DEH ON' : 'DEH OFF';
+      el.dehPowerBtn.textContent = isOn ? 'DEHUMIDIFIER ON' : 'DEHUMIDIFIER OFF';
       el.dehPowerBtn.className = 'power-btn' + (isOn ? ' is-on-deh' : '');
 
       renderLockButton(el.dehLockBtn, el.dehLockLabel, deh);
@@ -496,7 +492,7 @@
     } else if (door.mode === 'DOOR_OPEN_PAUSED') {
       el.acDoorBanner.textContent = 'BALCONY OPEN · AC PAUSED';
       el.acDoorBanner.className = 'door-banner door-banner-paused';
-      el.dehDoorBanner.textContent = 'BALCONY OPEN · DEH PAUSED';
+      el.dehDoorBanner.textContent = 'BALCONY OPEN · DEHUMIDIFIER PAUSED';
       el.dehDoorBanner.className = 'door-banner door-banner-paused';
     } else if (door.mode === 'RECOVERING_HUMIDITY') {
       const targetRh = door.recoveryTargetAh != null ? Math.round(ahToRh(door.recoveryTargetAh, liveTempC)) : null;
@@ -505,7 +501,7 @@
       el.acDoorBanner.title = door.recoveryTargetAh != null ? `Target AH: ${door.recoveryTargetAh.toFixed(1)} mg/m³` : '';
       el.acDoorBanner.className = 'door-banner door-banner-recovery';
 
-      el.dehDoorBanner.textContent = 'DEH PAUSED · AC RECOVERING';
+      el.dehDoorBanner.textContent = 'DEHUMIDIFIER PAUSED · AC RECOVERING';
       el.dehDoorBanner.title = door.recoveryTargetAh != null ? `Unlocks at ${door.recoveryTargetAh.toFixed(1)} mg/m³` : '';
       el.dehDoorBanner.className = 'door-banner door-banner-recovery';
     } else {
@@ -586,7 +582,7 @@
     const app = state.data && state.data.appliances && state.data.appliances[code];
     if (!app) return;
     state.lockTargetCode = code;
-    el.lockModalTitle.textContent = `${code} Lock`;
+    el.lockModalTitle.textContent = `${applianceLabel(code)} Lock`;
     el.lockUnlockBtn.classList.toggle('hidden', !app.locked);
     el.lockModal.classList.remove('hidden');
   }
@@ -718,7 +714,7 @@
     closeLockModal();
     if (!code) return;
     await patchAppliance(code, { locked: false, lockedUntil: 'null' });
-    showToast(`${code} unlocked`);
+    showToast(`${applianceLabel(code)} unlocked`);
   });
 
   document.querySelectorAll('[data-lock-mins]').forEach(btn => {
@@ -729,13 +725,13 @@
       if (!code) return;
       if (val === 'forever') {
         await patchAppliance(code, { locked: true, lockedUntil: 'null' });
-        showToast(`${code} locked`);
+        showToast(`${applianceLabel(code)} locked`);
       } else {
         const mins = parseInt(val, 10);
         const until = new Date(Date.now() + mins * 60 * 1000);
         await patchAppliance(code, { locked: true, lockedUntil: 'null' });
         await patchAppliance(code, { locked: true, lockedUntil: formatUtcYyyyMmDdHhMm(until) });
-        showToast(`${code} locked for ${mins}m`);
+        showToast(`${applianceLabel(code)} locked for ${mins}m`);
       }
     });
   });
