@@ -146,6 +146,11 @@
     return state.useFahrenheit ? '°F' : '°C';
   }
 
+  function formatAhShort(v) {
+    if (v == null) return '--';
+    return Number(v.toFixed(1)).toString();
+  }
+
   function formatDuration(seconds) {
     if (seconds == null || seconds <= 0) return '';
     const mins = Math.max(1, Math.round(seconds / 60));
@@ -513,9 +518,13 @@
       el.dehActualRh.textContent = rhHero != null ? `${rhHero}` : '--';
       el.dehHeroRow.title = deh.actual != null ? `Absolute humidity: ${deh.actual.toFixed(1)} mg/m³` : '';
 
-      el.dehSetValue.textContent = setRh != null ? `${setRh}%` : '--%';
+      el.dehSetValue.textContent = setRh != null
+        ? `${setRh}%${deh.setting != null ? `(${formatAhShort(deh.setting)})` : ''}`
+        : '--%';
       el.dehTargetDir.textContent = isOn ? 'OFF AT' : 'ON AT';
-      el.dehTargetValue.textContent = targetRh != null ? `${targetRh}%` : '--%';
+      el.dehTargetValue.textContent = targetRh != null
+        ? `${targetRh}%${deh.target != null ? `(${formatAhShort(deh.target)})` : ''}`
+        : '--%';
 
       const setAhStr = deh.setting != null ? deh.setting.toFixed(2) : '--';
       const targetAhStr = deh.target != null ? deh.target.toFixed(2) : '--';
