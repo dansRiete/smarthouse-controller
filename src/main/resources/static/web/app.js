@@ -1011,7 +1011,7 @@
 
   function renderCharts(forceReload = false) {
     syncChartButtons();
-    const panelIds = state.chartMode === 'all' ? [1, 2, 3] : [Number(state.chartMode)];
+    const panelIds = state.chartMode === 'all' ? [1, 2, 3, 4, 6, 7] : [Number(state.chartMode)];
     el.chartsGrid.classList.toggle('single', panelIds.length === 1);
     const bust = forceReload ? Date.now() : 0;
     el.chartsGrid.innerHTML = panelIds.map(pid => `
