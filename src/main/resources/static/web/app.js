@@ -7,17 +7,23 @@
   const REQUESTER_ID = 'web-desktop';
   const GRAFANA_PORT = 30300;
   const GRAFANA_DASHBOARD_SLUG = '/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
+  const VALID_RANGES = new Set(['1h', '3h', '6h', '12h', '24h', '2d']);
+  const DEFAULT_REF_TEMP_C = 23.5;
+
+  const savedRange = localStorage.getItem('web.chartRange') || '6h';
 
   const state = {
     data: null,
     chartMode: localStorage.getItem('web.chartMode') || 'all',
-    chartRange: localStorage.getItem('web.chartRange') || '6h',
+    chartRange: VALID_RANGES.has(savedRange) ? savedRange : '2d',
     useFahrenheit: localStorage.getItem('web.useFahrenheit') !== 'false',
     backoffMs: POLL_ACTIVE_MS,
     pollTimer: null,
     lockTargetCode: null,
     pendingAcSettingC: null,
-    acDebounceTimer: null
+    acDebounceTimer: null,
+    pendingDehSettingAh: null,
+    dehDebounceTimer: null
   };
 
   const el = {
@@ -34,7 +40,7 @@
     acStatusPill: document.getElementById('acStatusPill'),
     acLockBtn: document.getElementById('acLockBtn'),
     acLockLabel: document.getElementById('acLockLabel'),
-    balconyDoorBanner: document.getElementById('balconyDoorBanner'),
+    acDoorBanner: document.getElementById('acDoorBanner'),
     acActualValue: document.getElementById('acActualValue'),
     acActualUnit: document.getElementById('acActualUnit'),
     acSetValue: document.getElementById('acSetValue'),
@@ -47,25 +53,27 @@
 
     dehCard: document.getElementById('dehCard'),
     dehStatusPill: document.getElementById('dehStatusPill'),
+    dehPowerPill: document.getElementById('dehPowerPill'),
     dehQuietPill: document.getElementById('dehQuietPill'),
     dehLockBtn: document.getElementById('dehLockBtn'),
     dehLockLabel: document.getElementById('dehLockLabel'),
+    dehDoorBanner: document.getElementById('dehDoorBanner'),
     dehBucketAlert: document.getElementById('dehBucketAlert'),
+    dehHeroRow: document.getElementById('dehHeroRow'),
     dehActualRh: document.getElementById('dehActualRh'),
-    dehActualAh: document.getElementById('dehActualAh'),
+    dehTargetStrip: document.getElementById('dehTargetStrip'),
     dehSetValue: document.getElementById('dehSetValue'),
     dehTargetDir: document.getElementById('dehTargetDir'),
     dehTargetValue: document.getElementById('dehTargetValue'),
-    dehPowerSub: document.getElementById('dehPowerSub'),
-    dehPowerValue: document.getElementById('dehPowerValue'),
     dehDownBtn: document.getElementById('dehDownBtn'),
     dehUpBtn: document.getElementById('dehUpBtn'),
     dehPowerBtn: document.getElementById('dehPowerBtn'),
     fanPowerBtn: document.getElementById('fanPowerBtn'),
+    roomHumRow: document.getElementById('roomHumRow'),
 
     co2QualityPill: document.getElementById('co2QualityPill'),
     co2List: document.getElementById('co2List'),
-    roomDetailList: document.getElementById('roomDetailList'),
+    ventilatedList: document.getElementById('ventilatedList'),
 
     chartsGrid: document.getElementById('chartsGrid'),
     chartsRefreshBtn: document.getElementById('chartsRefreshBtn'),
@@ -85,6 +93,37 @@
     return Math.round(((f - 32.0) * 5.0 / 9.0) * 100) / 100;
   }
 
+  // Magnus-Tetens saturation absolute humidity (g/m³, labeled mg/m³ in SmartHouse)
+  function satAhAtTempC(tempC) {
+    const es = 6.112 * Math.exp((17.67 * tempC) / (tempC + 243.5));
+    return (2.1674 * es) / (273.15 + tempC);
+  }
+
+  function ahToRh(ah, tempC) {
+    if (ah == null || tempC == null) return null;
+    const sat = satAhAtTempC(tempC);
+    if (sat <= 0) return null;
+    return Math.max(0, Math.min(100, (ah / sat) * 100.0));
+  }
+
+  function rhToAh(rh, tempC) {
+    const sat = satAhAtTempC(tempC);
+    return Math.round(((rh / 100.0) * sat) * 100) / 100;
+  }
+
+  function resolveDehRefTempC() {
+    const ac = state.data && state.data.appliances && state.data.appliances.AC;
+    if (ac && ac.setting != null) return ac.setting;
+    if (ac && ac.actual != null) return ac.actual;
+    return DEFAULT_REF_TEMP_C;
+  }
+
+  function resolveLiveIndoorTempC() {
+    const ac = state.data && state.data.appliances && state.data.appliances.AC;
+    if (ac && ac.actual != null) return ac.actual;
+    return resolveDehRefTempC();
+  }
+
   function formatTemp(celsius, decimals = 1) {
     if (celsius == null) return '--';
     const val = state.useFahrenheit ? cToF(celsius) : celsius;
@@ -102,6 +141,44 @@
     const h = Math.floor(mins / 60);
     const m = mins % 60;
     return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+
+  function parseUtcIso(str) {
+    if (!str || typeof str !== 'string') return null;
+    const iso = str.endsWith('Z') ? str : `${str}Z`;
+    const ms = Date.parse(iso);
+    return Number.isNaN(ms) ? null : ms;
+  }
+
+  function formatVentilatedAge(lastVentUtcStr, serverTimeUtcStr, currentCo2) {
+    if (currentCo2 != null && currentCo2 < 600) {
+      return { text: 'Less than 1 hour', fresh: true, old: false, tooltip: 'Currently at BREEZE (< 600 ppm)' };
+    }
+    const ventMs = parseUtcIso(lastVentUtcStr);
+    if (ventMs == null) {
+      return { text: '> 14 days ago', fresh: false, old: true, tooltip: 'No BREEZE (< 600 ppm) reading in last 14 days' };
+    }
+    const nowMs = parseUtcIso(serverTimeUtcStr) ?? Date.now();
+    const diffMinutes = Math.max(0, Math.floor((nowMs - ventMs) / 60000));
+    const localTime = new Date(ventMs).toLocaleString([], {
+      weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+    });
+
+    if (diffMinutes < 60) {
+      return { text: 'Less than 1 hour', fresh: true, old: false, tooltip: `Last BREEZE: ${localTime}` };
+    }
+    const hours = Math.floor(diffMinutes / 60);
+    if (hours === 1) {
+      return { text: '1 hour ago', fresh: false, old: false, tooltip: `Last BREEZE: ${localTime}` };
+    }
+    if (hours < 24) {
+      return { text: `${hours} hours ago`, fresh: false, old: false, tooltip: `Last BREEZE: ${localTime}` };
+    }
+    const days = Math.floor(hours / 24);
+    if (days === 1) {
+      return { text: '1 day ago', fresh: false, old: true, tooltip: `Last BREEZE: ${localTime}` };
+    }
+    return { text: `${days} days ago`, fresh: false, old: true, tooltip: `Last BREEZE: ${localTime}` };
   }
 
   function showToast(msg) {
@@ -191,6 +268,33 @@
     }
   }
 
+  function adjustDehSetting(direction) {
+    const deh = state.data && state.data.appliances && state.data.appliances.DEH;
+    if (!deh || deh.setting == null) return;
+
+    const refTempC = resolveDehRefTempC();
+    const baseAh = state.pendingDehSettingAh != null ? state.pendingDehSettingAh : deh.setting;
+    const currentRh = Math.round(ahToRh(baseAh, refTempC));
+    const nextRh = Math.max(25, Math.min(80, currentRh + (direction === '+' ? 1 : -1)));
+    const nextAh = rhToAh(nextRh, refTempC);
+
+    state.pendingDehSettingAh = nextAh;
+    deh.setting = nextAh;
+    if (deh.state === 'ON' && deh.hysteresisOff != null) {
+      deh.target = nextAh - deh.hysteresisOff;
+    } else if (deh.hysteresisOn != null) {
+      deh.target = nextAh + deh.hysteresisOn;
+    }
+    render();
+
+    clearTimeout(state.dehDebounceTimer);
+    state.dehDebounceTimer = setTimeout(async () => {
+      const toSend = state.pendingDehSettingAh;
+      state.pendingDehSettingAh = null;
+      await patchAppliance('DEH', { setting: toSend });
+    }, 280);
+  }
+
   function isServerQuietHours(serverTimeLocal) {
     if (typeof serverTimeLocal === 'string' && serverTimeLocal.includes('T')) {
       const hourStr = serverTimeLocal.split('T')[1].slice(0, 2);
@@ -209,9 +313,9 @@
 
     el.unitToggleBtn.textContent = tempUnit();
 
-    // Outdoor badge: OUT 24.3°C · 80% (18mg/m³)
+    // Outdoor badge: OUT 26°C · 72% (18mg/m³) — integer outdoor temp
     if (d.outdoor && d.outdoor.temp != null) {
-      const cStr = d.outdoor.temp.toFixed(1);
+      const cStr = Math.round(d.outdoor.temp);
       let humPart = '';
       if (d.outdoor.rh != null) {
         humPart = ` · ${Math.round(d.outdoor.rh)}%`;
@@ -227,8 +331,10 @@
       el.outdoorBadge.classList.add('hidden');
     }
 
-    // Topbar door chip
     renderDoorChip(d.balconyDoor);
+
+    const refTempC = resolveDehRefTempC();
+    const liveTempC = resolveLiveIndoorTempC();
 
     // AC card
     const ac = d.appliances && d.appliances.AC;
@@ -252,9 +358,10 @@
       renderLockButton(el.acLockBtn, el.acLockLabel, ac);
     }
 
-    renderBalconyDoorBanner(d.balconyDoor);
+    // Separate door banners on AC and DEH cards
+    renderDoorBanners(d.balconyDoor, liveTempC);
 
-    // Room mini temps + detail breakdown
+    // Room mini chips (AC = temps, DEH = RH%) + CO2 + Last ventilated
     const rooms = d.rooms || [];
     el.roomTempRow.innerHTML = rooms.map(r => `
       <div class="room-mini${r.stale ? ' stale' : ''}">
@@ -263,10 +370,21 @@
       </div>
     `).join('');
 
-    renderCo2(rooms);
-    renderRoomDetails(rooms);
+    el.roomHumRow.innerHTML = rooms.map(r => {
+      const rhText = r.rh != null ? `${Math.round(r.rh)}%` : '--%';
+      const ahTip = r.ah != null ? `AH ${r.ah.toFixed(1)} mg/m³` : '';
+      return `
+        <div class="room-mini${r.stale ? ' stale' : ''}" title="${escapeHtml(ahTip)}">
+          <span class="room-mini-name">${escapeHtml(r.label)}</span>
+          <span class="room-mini-val">${rhText}</span>
+        </div>
+      `;
+    }).join('');
 
-    // DEH + FAN card
+    renderCo2(rooms);
+    renderVentilated(rooms, d.serverTimeUtc);
+
+    // DEH + FAN card (pure % display, AH-backed logic)
     const deh = d.appliances && d.appliances.DEH;
     if (deh) {
       const isOn = deh.state === 'ON';
@@ -275,24 +393,34 @@
       el.dehBucketAlert.classList.toggle('hidden', !d.dehBucketFullSuspected);
       el.dehQuietPill.classList.toggle('hidden', !isServerQuietHours(d.serverTimeLocal));
 
-      el.dehActualRh.textContent = deh.actualRh != null ? `${Math.round(deh.actualRh)}` : '--';
-      el.dehActualAh.textContent = deh.actual != null ? `${deh.actual.toFixed(1)} mg/m³` : '--.- mg/m³';
-      el.dehSetValue.textContent = deh.setting != null ? deh.setting.toFixed(2) : '--';
-      el.dehTargetDir.textContent = isOn ? 'OFF' : 'ON';
-      el.dehTargetValue.textContent = deh.target != null ? deh.target.toFixed(2) : '--';
+      const rhHero = deh.actualRh != null ? Math.round(deh.actualRh) : null;
+      const setRh = deh.setting != null ? Math.round(ahToRh(deh.setting, refTempC)) : null;
+      const targetRh = deh.target != null ? Math.round(ahToRh(deh.target, liveTempC)) : null;
+
+      el.dehActualRh.textContent = rhHero != null ? `${rhHero}` : '--';
+      el.dehHeroRow.title = deh.actual != null ? `Absolute humidity: ${deh.actual.toFixed(1)} mg/m³` : '';
+
+      el.dehSetValue.textContent = setRh != null ? `${setRh}%` : '--%';
+      el.dehTargetDir.textContent = isOn ? 'OFF AT' : 'ON AT';
+      el.dehTargetValue.textContent = targetRh != null ? `${targetRh}%` : '--%';
+
+      const setAhStr = deh.setting != null ? deh.setting.toFixed(2) : '--';
+      const targetAhStr = deh.target != null ? deh.target.toFixed(2) : '--';
+      const actualAhStr = deh.actual != null ? deh.actual.toFixed(1) : '--';
+      el.dehTargetStrip.title = `AH ${actualAhStr} · SET ${setAhStr} · ${isOn ? 'OFF AT' : 'ON AT'} ${targetAhStr} mg/m³`;
 
       if (d.dehPowerWatts != null) {
-        el.dehPowerValue.textContent = `${Math.round(d.dehPowerWatts)}W`;
-        el.dehPowerSub.classList.remove('hidden');
+        el.dehPowerPill.textContent = `${Math.round(d.dehPowerWatts)}W`;
+        el.dehPowerPill.classList.remove('hidden');
       } else {
-        el.dehPowerSub.classList.add('hidden');
+        el.dehPowerPill.classList.add('hidden');
       }
 
       el.dehStatusPill.textContent = isOn ? 'RUNNING' : 'OFF';
       el.dehStatusPill.className = 'status-pill ' + (isOn ? 'status-good' : 'status-idle');
 
       el.dehPowerBtn.textContent = isOn ? 'DEH ON' : 'DEH OFF';
-      el.dehPowerBtn.className = 'power-btn power-btn-sm' + (isOn ? ' is-on-deh' : '');
+      el.dehPowerBtn.className = 'power-btn' + (isOn ? ' is-on-deh' : '');
 
       renderLockButton(el.dehLockBtn, el.dehLockLabel, deh);
     }
@@ -301,7 +429,7 @@
     if (fan) {
       const isOn = fan.state === 'ON';
       el.fanPowerBtn.textContent = isOn ? 'FAN ON' : 'FAN OFF';
-      el.fanPowerBtn.className = 'power-btn power-btn-sm power-btn-fan' + (isOn ? ' is-on-fan' : '');
+      el.fanPowerBtn.className = 'power-btn power-btn-fan' + (isOn ? ' is-on-fan' : '');
       el.fanPowerBtn.classList.remove('hidden');
     } else {
       el.fanPowerBtn.classList.add('hidden');
@@ -323,30 +451,44 @@
     }
   }
 
-  function renderBalconyDoorBanner(door) {
+  function renderDoorBanners(door, liveTempC) {
     if (!door || !door.mode || door.mode === 'NORMAL') {
-      el.balconyDoorBanner.className = 'door-banner hidden';
-      el.balconyDoorBanner.textContent = '';
+      el.acDoorBanner.className = 'door-banner hidden';
+      el.acDoorBanner.textContent = '';
+      el.acDoorBanner.title = '';
+      el.dehDoorBanner.className = 'door-banner hidden';
+      el.dehDoorBanner.textContent = '';
+      el.dehDoorBanner.title = '';
       return;
     }
+
     if (door.mode === 'DOOR_OPEN_GRACE') {
       const grace = door.graceSeconds || 60;
       const elapsed = door.openSeconds != null ? door.openSeconds : 0;
       const rem = Math.max(0, grace - elapsed);
-      el.balconyDoorBanner.textContent = rem > 0
-        ? `BALCONY OPEN · PAUSING IN ${rem}s`
-        : 'BALCONY OPEN · PAUSING...';
-      el.balconyDoorBanner.className = 'door-banner door-banner-grace';
+      const msg = rem > 0 ? `BALCONY OPEN · PAUSING IN ${rem}s` : 'BALCONY OPEN · PAUSING...';
+      el.acDoorBanner.textContent = msg;
+      el.acDoorBanner.className = 'door-banner door-banner-grace';
+      el.dehDoorBanner.textContent = msg;
+      el.dehDoorBanner.className = 'door-banner door-banner-grace';
     } else if (door.mode === 'DOOR_OPEN_PAUSED') {
-      el.balconyDoorBanner.textContent = 'BALCONY OPEN · AC & DEH PAUSED';
-      el.balconyDoorBanner.className = 'door-banner door-banner-paused';
+      el.acDoorBanner.textContent = 'BALCONY OPEN · AC PAUSED';
+      el.acDoorBanner.className = 'door-banner door-banner-paused';
+      el.dehDoorBanner.textContent = 'BALCONY OPEN · DEH PAUSED';
+      el.dehDoorBanner.className = 'door-banner door-banner-paused';
     } else if (door.mode === 'RECOVERING_HUMIDITY') {
-      const targetStr = door.recoveryTargetAh != null ? ` → ${door.recoveryTargetAh.toFixed(1)} mg/m³` : '';
-      el.balconyDoorBanner.textContent = `AC HUMIDITY RECOVERY${targetStr}`;
-      el.balconyDoorBanner.className = 'door-banner door-banner-recovery';
+      const targetRh = door.recoveryTargetAh != null ? Math.round(ahToRh(door.recoveryTargetAh, liveTempC)) : null;
+      const targetStr = targetRh != null ? ` → ${targetRh}%` : '';
+      el.acDoorBanner.textContent = `AC HUMIDITY RECOVERY${targetStr}`;
+      el.acDoorBanner.title = door.recoveryTargetAh != null ? `Target AH: ${door.recoveryTargetAh.toFixed(1)} mg/m³` : '';
+      el.acDoorBanner.className = 'door-banner door-banner-recovery';
+
+      el.dehDoorBanner.textContent = 'DEH PAUSED · AC RECOVERING';
+      el.dehDoorBanner.title = door.recoveryTargetAh != null ? `Unlocks at ${door.recoveryTargetAh.toFixed(1)} mg/m³` : '';
+      el.dehDoorBanner.className = 'door-banner door-banner-recovery';
     } else {
-      el.balconyDoorBanner.className = 'door-banner hidden';
-      el.balconyDoorBanner.textContent = '';
+      el.acDoorBanner.className = 'door-banner hidden';
+      el.dehDoorBanner.className = 'door-banner hidden';
     }
   }
 
@@ -405,14 +547,14 @@
     }).join('');
   }
 
-  function renderRoomDetails(rooms) {
-    el.roomDetailList.innerHTML = rooms.map(r => {
-      const rh = r.rh != null ? `${Math.round(r.rh)}%` : '--%';
-      const ah = r.ah != null ? `${r.ah.toFixed(1)} mg/m³` : '--';
+  function renderVentilated(rooms, serverTimeUtc) {
+    el.ventilatedList.innerHTML = rooms.map(r => {
+      const age = formatVentilatedAge(r.lastVentilatedUtc, serverTimeUtc, r.co2);
+      const cls = age.fresh ? 'vent-fresh' : (age.old ? 'vent-old' : '');
       return `
-        <div class="room-detail-row">
-          <span>${escapeHtml(r.label)}</span>
-          <span><strong>${formatTemp(r.temp, 1)}${tempUnit()}</strong> · ${rh} · ${ah}</span>
+        <div class="vent-row" title="${escapeHtml(age.tooltip)}">
+          <span class="vent-room">${escapeHtml(r.label)}</span>
+          <span class="vent-age ${cls}">${escapeHtml(age.text)}</span>
         </div>
       `;
     }).join('');
@@ -529,8 +671,8 @@
   });
   el.acLockBtn.addEventListener('click', () => openLockModal('AC'));
 
-  el.dehDownBtn.addEventListener('click', () => patchAppliance('DEH', { setting: '-' }));
-  el.dehUpBtn.addEventListener('click', () => patchAppliance('DEH', { setting: '+' }));
+  el.dehDownBtn.addEventListener('click', () => adjustDehSetting('-'));
+  el.dehUpBtn.addEventListener('click', () => adjustDehSetting('+'));
   el.dehPowerBtn.addEventListener('click', () => {
     const deh = state.data?.appliances?.DEH;
     if (!deh) return;

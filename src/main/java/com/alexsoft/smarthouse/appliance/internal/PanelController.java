@@ -36,6 +36,7 @@ public class PanelController {
     private static final List<String> OUTDOOR_LOCATIONS = List.of("OUTDOOR", "FORT-LAUDERDALE");
     private static final long ROOM_STALE_MINUTES = 15;
     private static final long OUTDOOR_STALE_MINUTES = 90;
+    private static final long VENTILATED_LOOKBACK_DAYS = 14;
     private static final double DEH_OPERATING_POWER_WATTS = 50.0;
     private static final long DEH_ANOMALY_DELAY_MINUTES = 5;
 
@@ -159,6 +160,8 @@ public class PanelController {
         Optional<IndicationV3> rh = indicationServiceV3.findLatestRecent(locationId, "rh", lookback);
         Optional<IndicationV3> ah = indicationServiceV3.findLatestRecent(locationId, "ah", lookback);
         Optional<IndicationV3> co2 = indicationServiceV3.findLatestRecent(locationId, "co2", lookback);
+        Optional<LocalDateTime> lastVentilated = indicationServiceV3.findLastVentilatedUtc(
+                locationId, utc.minusDays(VENTILATED_LOOKBACK_DAYS));
 
         LocalDateTime latestUpdate = latestTimestamp(temp, rh, ah, co2);
         boolean stale = latestUpdate == null || latestUpdate.isBefore(utc.minusMinutes(staleMinutes));
@@ -175,7 +178,8 @@ public class PanelController {
                 co2.map(IndicationV3::getValue).orElse(null),
                 latestUpdate,
                 stale,
-                co2Stale
+                co2Stale,
+                lastVentilated.orElse(null)
         );
     }
 
@@ -310,7 +314,8 @@ public class PanelController {
             Double co2,
             LocalDateTime updatedAtUtc,
             boolean stale,
-            boolean co2Stale
+            boolean co2Stale,
+            LocalDateTime lastVentilatedUtc
     ) {
     }
 

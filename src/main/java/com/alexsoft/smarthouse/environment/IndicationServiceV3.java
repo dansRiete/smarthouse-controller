@@ -14,10 +14,14 @@ import java.util.concurrent.ConcurrentMap;
 @RequiredArgsConstructor
 public class IndicationServiceV3 {
 
+    public static final double CO2_BREEZE_THRESHOLD_PPM = 600.0;
+
     private final IndicationRepositoryV3 indicationRepositoryV3;
     private final Optional<InfluxRepository> influxRepository;
     private final ConcurrentMap<String, IndicationV3> latestCache = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, LocalDateTime> missUntilCache = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, LocalDateTime> lastVentilatedCache = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, LocalDateTime> lastVentilatedMissUntilCache = new ConcurrentHashMap<>();
 
     public IndicationV3 save(IndicationV3 indication) {
         cacheLatest(indication);
@@ -54,6 +58,30 @@ public class IndicationServiceV3 {
         return fromDb;
     }
 
+    public Optional<LocalDateTime> findLastVentilatedUtc(String locationId, LocalDateTime sinceUtc) {
+        if (locationId == null) {
+            return Optional.empty();
+        }
+        LocalDateTime cached = lastVentilatedCache.get(locationId);
+        if (cached != null) {
+            return Optional.of(cached);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime missUntil = lastVentilatedMissUntilCache.get(locationId);
+        if (missUntil != null && now.isBefore(missUntil)) {
+            return Optional.empty();
+        }
+        Optional<IndicationV3> fromDb = indicationRepositoryV3
+                .findTopByLocationIdAndMeasurementTypeAndValueLessThanAndUtcTimeAfterOrderByUtcTimeDesc(
+                        locationId, "co2", CO2_BREEZE_THRESHOLD_PPM, sinceUtc);
+        if (fromDb.isPresent() && fromDb.get().getUtcTime() != null) {
+            cacheLastVentilated(locationId, fromDb.get().getUtcTime());
+            return Optional.of(fromDb.get().getUtcTime());
+        }
+        lastVentilatedMissUntilCache.put(locationId, now.plusMinutes(5));
+        return Optional.empty();
+    }
+
     private void cacheLatest(IndicationV3 indication) {
         if (indication == null || indication.getLocationId() == null || indication.getMeasurementType() == null) {
             return;
@@ -66,6 +94,18 @@ public class IndicationServiceV3 {
             }
             return incoming.getUtcTime().isBefore(existing.getUtcTime()) ? existing : incoming;
         });
+        if ("co2".equals(indication.getMeasurementType())
+                && indication.getValue() != null
+                && indication.getValue() < CO2_BREEZE_THRESHOLD_PPM
+                && indication.getUtcTime() != null) {
+            cacheLastVentilated(indication.getLocationId(), indication.getUtcTime());
+        }
+    }
+
+    private void cacheLastVentilated(String locationId, LocalDateTime utcTime) {
+        lastVentilatedMissUntilCache.remove(locationId);
+        lastVentilatedCache.merge(locationId, utcTime,
+                (existing, incoming) -> incoming.isBefore(existing) ? existing : incoming);
     }
 
     private static String cacheKey(String locationId, String measurementType) {

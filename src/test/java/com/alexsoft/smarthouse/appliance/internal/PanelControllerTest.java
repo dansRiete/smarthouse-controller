@@ -91,6 +91,10 @@ class PanelControllerTest {
         .thenReturn(Optional.of(reading("FORT-LAUDERDALE", "ah", 18.1, NOW.minusMinutes(15))));
     when(indicationServiceV3.findLatestRecent(eq("lr-sp-dehumidifier"), eq("power"), any()))
         .thenReturn(Optional.of(reading("lr-sp-dehumidifier", "power", 410.0, NOW.minusSeconds(30))));
+    when(indicationServiceV3.findLastVentilatedUtc(eq("LIVING-ROOM"), any()))
+        .thenReturn(Optional.of(NOW.minusMinutes(90)));
+    when(indicationServiceV3.findLastVentilatedUtc(eq("BEDROOM"), any()))
+        .thenReturn(Optional.of(NOW.minusMinutes(20)));
 
     PanelController.PanelStateResponse state = panelController.buildPanelState(NOW);
 
@@ -107,10 +111,12 @@ class PanelControllerTest {
     assertThat(state.rooms().get(0).co2(), is(950.0));
     assertThat(state.rooms().get(0).stale(), is(false));
     assertThat(state.rooms().get(0).co2Stale(), is(false));
+    assertThat(state.rooms().get(0).lastVentilatedUtc(), is(NOW.minusMinutes(90)));
 
     assertThat(state.rooms().get(1).locationId(), is("BEDROOM"));
     assertThat(state.rooms().get(1).stale(), is(true)); // 20 min old > 15 min
     assertThat(state.rooms().get(1).co2Stale(), is(true));
+    assertThat(state.rooms().get(1).lastVentilatedUtc(), is(NOW.minusMinutes(20)));
 
     assertThat(state.outdoor(), is(notNullValue()));
     assertThat(state.outdoor().locationId(), is("FORT-LAUDERDALE"));

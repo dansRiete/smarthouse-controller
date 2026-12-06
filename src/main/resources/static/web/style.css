@@ -55,7 +55,7 @@ html, body {
   gap: 16px;
 }
 
-/* Header */
+/* Header (clock + date uniform with wall panel) */
 .topbar {
   display: flex;
   align-items: center;
@@ -71,25 +71,15 @@ html, body {
   gap: 10px;
 }
 
-.brand {
-  font-size: 1.2rem;
-  font-weight: 700;
+.clock-time {
+  font-size: 1.35rem;
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--text);
 }
 
-.topbar-sep {
-  color: var(--text-muted);
-}
-
-.clock-time {
-  font-size: 1.15rem;
-  font-weight: 600;
-  color: var(--text);
-}
-
 .clock-date {
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   color: var(--text-dim);
 }
 
@@ -171,16 +161,16 @@ html, body {
   transform: scale(0.97);
 }
 
-/* Controls Grid — 3 columns on desktop */
+/* Controls Grid — 3 equal-width cards on desktop */
 .controls-grid {
   display: grid;
-  grid-template-columns: 1.1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1140px) {
   .controls-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .card-co2 {
     grid-column: 1 / -1;
@@ -237,7 +227,7 @@ html, body {
 .card-title-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
@@ -281,6 +271,7 @@ html, body {
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
+  flex-shrink: 0;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -299,13 +290,13 @@ html, body {
   transform: scale(0.96);
 }
 
-/* AC Hero */
+/* Shared Hero Metric (Uniform for AC & Humidity) */
 .thermostat-center {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 4px 0;
+  padding: 6px 0;
 }
 
 .temp-hero-row {
@@ -315,16 +306,16 @@ html, body {
 }
 
 .temp-hero {
-  font-size: clamp(4.2rem, 5.5vw, 6.2rem);
+  font-size: clamp(4.2rem, 5.2vw, 5.9rem);
   font-weight: 600;
   letter-spacing: -0.04em;
 }
 
 .temp-hero-unit {
-  font-size: clamp(1.5rem, 2vw, 2.2rem);
+  font-size: clamp(1.5rem, 1.9vw, 2.1rem);
   font-weight: 500;
   color: var(--text-dim);
-  margin-top: 0.55rem;
+  margin-top: 0.5rem;
   margin-left: 4px;
 }
 
@@ -346,11 +337,17 @@ html, body {
   color: var(--text-muted);
 }
 
-/* Controls & Buttons */
+/* Controls & Buttons (Uniform 50px height across AC and Humidity) */
 .stepper-row {
   display: grid;
   grid-template-columns: 1fr 1.35fr 1fr;
   gap: 10px;
+}
+
+.deh-controls {
+  display: grid;
+  grid-template-columns: 0.78fr 1.25fr 0.78fr 1.15fr;
+  gap: 8px;
 }
 
 .step-btn, .power-btn {
@@ -374,9 +371,10 @@ html, body {
 
 .power-btn {
   color: var(--text-dim);
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .step-btn:hover, .power-btn:hover {
@@ -386,16 +384,6 @@ html, body {
 
 .step-btn:active, .power-btn:active {
   transform: scale(0.97);
-}
-
-.step-btn-sm {
-  height: 44px;
-  font-size: 1.5rem;
-}
-
-.power-btn-sm {
-  height: 44px;
-  font-size: 0.84rem;
 }
 
 .power-btn.is-on-ac {
@@ -450,7 +438,7 @@ html, body {
   border: 1px solid rgba(56, 189, 248, 0.55);
 }
 
-/* Room Mini Temps */
+/* Room Mini Chips (Uniform bottom row on AC & Humidity) */
 .room-mini-row {
   display: flex;
   gap: 8px;
@@ -466,84 +454,38 @@ html, body {
   align-items: center;
   justify-content: space-between;
   font-size: 0.86rem;
+  min-width: 0;
 }
 
 .room-mini-name {
   color: var(--text-dim);
   font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .room-mini-val {
   font-weight: 600;
   color: var(--text);
+  margin-left: 8px;
 }
 
 .room-mini.stale {
   opacity: 0.5;
 }
 
-/* DEH Card */
-.deh-metrics {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 6px 0;
-}
-
-.deh-primary {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-}
-
-.metric-big {
-  font-size: clamp(3.4rem, 4.5vw, 4.8rem);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1;
-}
-
-.metric-unit {
-  font-size: 1.5rem;
-  font-weight: 500;
-  color: var(--text-dim);
-}
-
-.deh-secondary {
-  text-align: right;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.metric-sub {
-  font-size: 0.9rem;
-  color: var(--text-dim);
-}
-
-.metric-sub strong {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.deh-controls {
-  display: grid;
-  grid-template-columns: 0.75fr 1.25fr 0.75fr 1.15fr;
-  gap: 8px;
-}
-
 /* CO2 Card */
 .co2-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .co2-row {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .co2-row.stale {
@@ -557,7 +499,7 @@ html, body {
 }
 
 .co2-room-name {
-  font-size: 0.92rem;
+  font-size: 0.95rem;
   font-weight: 600;
   color: var(--text-dim);
 }
@@ -569,13 +511,13 @@ html, body {
 }
 
 .co2-value {
-  font-size: 1.85rem;
+  font-size: 1.9rem;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 
 .co2-unit {
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: var(--text-dim);
 }
 
@@ -614,25 +556,56 @@ html, body {
   padding: 12px 0;
 }
 
-.room-detail-list {
+/* Last Ventilated Section */
+.vent-section {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
+  gap: 8px;
 }
 
-.room-detail-row {
+.vent-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+
+.vent-hint {
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.vent-list {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.84rem;
-  color: var(--text-dim);
+  flex-direction: column;
+  gap: 7px;
 }
 
-.room-detail-row strong {
+.vent-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+.vent-room {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.vent-age {
   color: var(--text);
   font-weight: 600;
+}
+
+.vent-age.vent-fresh {
+  color: var(--blue);
+}
+
+.vent-age.vent-old {
+  color: var(--text-dim);
 }
 
 /* Charts Section */
@@ -703,7 +676,7 @@ html, body {
   min-height: 460px;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1140px) {
   .charts-grid {
     grid-template-columns: 1fr;
     min-height: 760px;

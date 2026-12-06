@@ -13,6 +13,8 @@ public interface IndicationRepositoryV3 extends JpaRepository<IndicationV3, Inte
     Optional<IndicationV3> findTopByLocationIdAndMeasurementTypeOrderByUtcTimeDesc(String locationId, String measurementType);
     Optional<IndicationV3> findTopByLocationIdAndMeasurementTypeAndUtcTimeAfterOrderByUtcTimeDesc(
             String locationId, String measurementType, LocalDateTime after);
+    Optional<IndicationV3> findTopByLocationIdAndMeasurementTypeAndValueLessThanAndUtcTimeAfterOrderByUtcTimeDesc(
+            String locationId, String measurementType, Double value, LocalDateTime after);
     List<IndicationV3> findByUtcTimeBetween(LocalDateTime startDate, LocalDateTime endDate);
     List<IndicationV3> findByLocalTimeBetweenAndMeasurementType(LocalDateTime startDate, LocalDateTime endDate, String measurementType);
 
