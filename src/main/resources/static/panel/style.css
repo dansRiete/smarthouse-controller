@@ -1179,3 +1179,41 @@ html, body {
   font-weight: 500;
   z-index: 60;
 }
+
+/* Desktop OLED Screensaver Embed Mode (?embed=screensaver) */
+body.embed-screensaver {
+  background: #000000;
+  cursor: none;
+}
+
+body.embed-screensaver .panel-root {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--embed-w, 1020px);
+  height: var(--embed-h, 465px);
+  padding: 10px 14px 12px;
+  gap: 8px;
+  transition: opacity 0.5s ease;
+  will-change: transform;
+  pointer-events: none;
+  cursor: none;
+}
+
+body.embed-screensaver .nav-tabs,
+body.embed-screensaver #fsBtn,
+body.embed-screensaver #unitToggleBtn {
+  display: none !important;
+}
+
+body.embed-screensaver .topbar { min-height: 32px; }
+body.embed-screensaver .card { padding: 12px 16px; }
+body.embed-screensaver .temp-hero { font-size: 5.8rem; }
+body.embed-screensaver .temp-hero-unit { font-size: 2.1rem; }
+body.embed-screensaver .metric-big { font-size: 3.3rem; }
+body.embed-screensaver .metric-unit { font-size: 1.35rem; }
+body.embed-screensaver .step-btn,
+body.embed-screensaver .power-btn { height: 50px; }
+body.embed-screensaver .step-btn-sm,
+body.embed-screensaver .power-btn-sm { height: 42px; }
+body.embed-screensaver .co2-value { font-size: 1.55rem; }

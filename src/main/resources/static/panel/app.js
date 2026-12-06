@@ -16,6 +16,9 @@
   const DEFAULT_REF_TEMP_C = 23.5;
   const DEH_AH_REVEAL_MS = 5000;
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const IS_EMBED_SCREENSAVER = urlParams.get('embed') === 'screensaver';
+
   const savedRange = localStorage.getItem('panel.chartRange') || '6h';
 
   const state = {
@@ -1140,6 +1143,7 @@
   }
 
   function notifyTouchWake(force = false) {
+    if (IS_EMBED_SCREENSAVER) return;
     const now = Date.now();
     state.localWakeUntil = now + 3500;
     setScreensaver(false);
@@ -1262,10 +1266,88 @@
     });
   });
 
+  function startEmbedScreensaver() {
+    document.body.classList.add('embed-screensaver');
+    const w = Math.max(760, Math.min(window.innerWidth - 48, parseInt(urlParams.get('w') || '1020', 10) || 1020));
+    const h = Math.max(360, Math.min(window.innerHeight - 48, parseInt(urlParams.get('h') || '465', 10) || 465));
+    const brightness = Math.max(0.15, Math.min(1.0, parseFloat(urlParams.get('brightness') || '0.72') || 0.72));
+    const speed = Math.max(4, Math.min(60, parseFloat(urlParams.get('speed') || '14') || 14));
+    const mode = (urlParams.get('mode') || 'drift').toLowerCase();
+
+    el.panelRoot.style.setProperty('--embed-w', `${w}px`);
+    el.panelRoot.style.setProperty('--embed-h', `${h}px`);
+    applyUiBrightness(brightness);
+
+    const pad = 24;
+    const maxX = () => Math.max(pad, window.innerWidth - w - pad);
+    const maxY = () => Math.max(pad, window.innerHeight - h - pad);
+
+    let x = pad + Math.random() * Math.max(0, maxX() - pad);
+    let y = pad + Math.random() * Math.max(0, maxY() - pad);
+    const deg = (22 + Math.random() * 46) + [0, 90, 180, 270][Math.floor(Math.random() * 4)];
+    const rad = (deg * Math.PI) / 180;
+    let vx = Math.cos(rad) * speed;
+    let vy = Math.sin(rad) * speed;
+
+    const place = () => {
+      el.panelRoot.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    };
+    place();
+
+    if (mode === 'jump') {
+      setInterval(() => {
+        el.panelRoot.style.opacity = '0';
+        setTimeout(() => {
+          x = pad + Math.random() * Math.max(0, maxX() - pad);
+          y = pad + Math.random() * Math.max(0, maxY() - pad);
+          place();
+          el.panelRoot.style.opacity = '1';
+        }, 520);
+      }, 180000);
+      return;
+    }
+
+    let lastTs = performance.now();
+    function tick(ts) {
+      const dt = Math.min(0.2, Math.max(0, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      const mx = maxX();
+      const my = maxY();
+      x += vx * dt;
+      y += vy * dt;
+
+      let bounced = false;
+      if (x <= pad) { x = pad; vx = Math.abs(vx); bounced = true; }
+      else if (x >= mx) { x = mx; vx = -Math.abs(vx); bounced = true; }
+      if (y <= pad) { y = pad; vy = Math.abs(vy); bounced = true; }
+      else if (y >= my) { y = my; vy = -Math.abs(vy); bounced = true; }
+
+      if (bounced) {
+        const angle = Math.atan2(vy, vx) + ((Math.random() * 12 - 6) * Math.PI) / 180;
+        let nvx = Math.cos(angle) * speed;
+        let nvy = Math.sin(angle) * speed;
+        if (Math.abs(nvx) < speed * 0.25) nvx = Math.sign(nvx || 1) * speed * 0.35;
+        if (Math.abs(nvy) < speed * 0.25) nvy = Math.sign(nvy || 1) * speed * 0.35;
+        const norm = Math.hypot(nvx, nvy);
+        vx = (nvx / norm) * speed;
+        vy = (nvy / norm) * speed;
+      }
+
+      place();
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
   // Init
   updateClock();
   setInterval(updateClock, 15000);
-  setInterval(applyPixelShift, PIXEL_SHIFT_MS);
   fetchState();
-  pollUiBrightness();
+  if (IS_EMBED_SCREENSAVER) {
+    startEmbedScreensaver();
+  } else {
+    setInterval(applyPixelShift, PIXEL_SHIFT_MS);
+    pollUiBrightness();
+  }
 })();
