@@ -14,15 +14,18 @@
 
   --green: #22c55e;
   --green-bg: rgba(34, 197, 94, 0.14);
+  --green-glow: rgba(34, 197, 94, 0.20);
 
   --amber: #f59e0b;
   --amber-bg: rgba(245, 158, 11, 0.16);
 
   --red: #ef4444;
   --red-bg: rgba(239, 68, 68, 0.18);
+  --red-glow: rgba(239, 68, 68, 0.20);
 
   --violet: #a855f7;
   --violet-bg: rgba(168, 85, 247, 0.20);
+  --violet-glow: rgba(168, 85, 247, 0.22);
 
   --radius: 18px;
 }
@@ -210,11 +213,22 @@ html, body {
 
 .card-deh.state-on {
   border-color: rgba(34, 197, 94, 0.45);
+  box-shadow: inset 0 0 60px var(--green-glow);
 }
 
 .card-deh.alert-active {
   border-color: rgba(239, 68, 68, 0.8);
   box-shadow: inset 0 0 40px rgba(239, 68, 68, 0.18);
+}
+
+.card-co2.state-poor {
+  border-color: rgba(239, 68, 68, 0.45);
+  box-shadow: inset 0 0 60px var(--red-glow);
+}
+
+.card-co2.state-severe {
+  border-color: rgba(168, 85, 247, 0.50);
+  box-shadow: inset 0 0 60px var(--violet-glow);
 }
 
 .card-header {

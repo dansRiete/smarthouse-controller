@@ -79,6 +79,7 @@
     fanPowerBtn: document.getElementById('fanPowerBtn'),
     roomHumRow: document.getElementById('roomHumRow'),
 
+    co2Card: document.getElementById('co2Card'),
     co2QualityPill: document.getElementById('co2QualityPill'),
     co2List: document.getElementById('co2List'),
     ventilatedSection: document.getElementById('ventilatedSection'),
@@ -655,6 +656,7 @@
   function renderCo2(rooms) {
     const withCo2 = rooms.filter(r => r.co2 != null);
     if (withCo2.length === 0) {
+      el.co2Card.classList.remove('state-poor', 'state-severe');
       el.co2QualityPill.textContent = '--';
       el.co2QualityPill.className = 'status-pill status-idle';
       el.co2List.innerHTML = '<div class="co2-empty">No recent CO₂ readings</div>';
@@ -663,6 +665,8 @@
 
     const maxPpm = Math.max(...withCo2.map(r => r.co2));
     const overall = co2Level(maxPpm);
+    el.co2Card.classList.toggle('state-poor', overall.cls === 'co2-poor');
+    el.co2Card.classList.toggle('state-severe', overall.cls === 'co2-severe');
     el.co2QualityPill.textContent = overall.label;
     el.co2QualityPill.className = 'status-pill ' + overall.pill;
 
