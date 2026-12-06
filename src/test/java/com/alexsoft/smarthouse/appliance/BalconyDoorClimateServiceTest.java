@@ -119,6 +119,7 @@ class BalconyDoorClimateServiceTest {
         // After 10s close debounce -> AC turns ON (locked), DEH stays OFF (locked)
         service.evaluate(T0.plusSeconds(190));
         assertThat(service.getStatus(T0.plusSeconds(190)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(service.getStatus(T0.plusSeconds(190)).recoveryStartAh(), is(11.2));
         assertThat(service.getStatus(T0.plusSeconds(190)).recoveryTargetAh(), is(9.5));
         assertThat(ac.getState(), is(ON));
         assertThat(ac.isLocked(), is(true));
@@ -130,6 +131,7 @@ class BalconyDoorClimateServiceTest {
         ac.setActual(23.3);
         service.evaluate(T0.plusMinutes(12));
         assertThat(service.getStatus(T0.plusMinutes(12)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(service.getStatus(T0.plusMinutes(12)).recoveryStartAh(), is(11.2));
         assertThat(ac.getState(), is(ON));
         assertThat(deh.isLocked(), is(true));
 
@@ -137,6 +139,7 @@ class BalconyDoorClimateServiceTest {
         deh.setActual(9.5);
         service.evaluate(T0.plusMinutes(15));
         assertThat(service.getStatus(T0.plusMinutes(15)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(service.getStatus(T0.plusMinutes(15)).recoveryStartAh(), is(nullValue()));
         assertThat(ac.isLocked(), is(false));
         assertThat(ac.getState(), is(OFF));
         assertThat(deh.isLocked(), is(false));
@@ -269,6 +272,7 @@ class BalconyDoorClimateServiceTest {
         service.onManualOverride("AC", Map.of("state", "OFF"), T0.plusMinutes(15));
 
         assertThat(service.getStatus(T0.plusMinutes(15)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(service.getStatus(T0.plusMinutes(15)).recoveryStartAh(), is(nullValue()));
         assertThat(ac.isLocked(), is(false));
         assertThat(deh.isLocked(), is(false));
     }

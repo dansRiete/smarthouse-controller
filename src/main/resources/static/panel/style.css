@@ -701,6 +701,9 @@ html, body {
 }
 
 .door-banner {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
   border-radius: 9px;
   padding: 4px 10px;
   font-size: 0.74rem;
@@ -710,10 +713,27 @@ html, body {
   margin-top: 4px;
 }
 
+.door-banner::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--banner-fill, 0%);
+  z-index: -1;
+  transition: width 0.6s ease;
+  pointer-events: none;
+}
+
 .door-banner-grace {
-  background: var(--amber-bg);
-  color: #fde68a;
-  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.09);
+  color: #fef3c7;
+  border: 1px solid rgba(245, 158, 11, 0.50);
+}
+
+.door-banner-grace::before {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.22), rgba(245, 158, 11, 0.36));
+  border-right: 1px solid rgba(252, 211, 77, 0.55);
 }
 
 .door-banner-paused {
@@ -723,9 +743,14 @@ html, body {
 }
 
 .door-banner-recovery {
-  background: var(--blue-bg);
-  color: #bae6fd;
-  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.09);
+  color: #e0f2fe;
+  border: 1px solid rgba(56, 189, 248, 0.50);
+}
+
+.door-banner-recovery::before {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.22), rgba(56, 189, 248, 0.38));
+  border-right: 1px solid rgba(125, 211, 252, 0.55);
 }
 
 .deh-metrics {

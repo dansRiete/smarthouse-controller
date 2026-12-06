@@ -8,6 +8,7 @@ import com.alexsoft.smarthouse.core.GlobalSettingRepository;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
 import com.alexsoft.smarthouse.mqtt.MqttMessageReceivedEvent;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -54,12 +55,14 @@ public class BalconyDoorClimateService {
     public record StatusSnapshot(
             Boolean open,
             Mode mode,
+            Double recoveryStartAh,
             Double recoveryTargetAh,
             Long openSeconds,
             long graceSeconds
     ) {
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record PersistedState(
             Boolean doorOpen,
             String mode,
@@ -70,7 +73,8 @@ public class BalconyDoorClimateService {
             boolean acLockedByDoor,
             boolean dehLockedByDoor,
             String acPreviousLockedUntilUtc,
-            Double recoveryTargetAh
+            Double recoveryTargetAh,
+            Double recoveryStartAh
     ) {
     }
 
@@ -94,6 +98,7 @@ public class BalconyDoorClimateService {
     private boolean acLockedByDoor;
     private boolean dehLockedByDoor;
     private LocalDateTime acPreviousLockedUntilUtc;
+    private Double recoveryStartAh;
     private Double recoveryTargetAh;
 
     @PostConstruct
@@ -117,6 +122,7 @@ public class BalconyDoorClimateService {
                 this.acLockedByDoor = saved.acLockedByDoor();
                 this.dehLockedByDoor = saved.dehLockedByDoor();
                 this.acPreviousLockedUntilUtc = parseTime(saved.acPreviousLockedUntilUtc());
+                this.recoveryStartAh = saved.recoveryStartAh();
                 this.recoveryTargetAh = saved.recoveryTargetAh();
             }
             log.info("Restored BALCONY_DOOR climate state: doorOpen={}, mode={}, acLockedByDoor={}, dehLockedByDoor={}",
@@ -305,7 +311,7 @@ public class BalconyDoorClimateService {
             Long openSecs = (Boolean.TRUE.equals(doorOpen) && openSinceUtc != null && !utc.isBefore(openSinceUtc))
                     ? Duration.between(openSinceUtc, utc).getSeconds()
                     : null;
-            return new StatusSnapshot(doorOpen, mode, recoveryTargetAh, openSecs, OPEN_GRACE_SECONDS);
+            return new StatusSnapshot(doorOpen, mode, recoveryStartAh, recoveryTargetAh, openSecs, OPEN_GRACE_SECONDS);
         }
     }
 
@@ -424,6 +430,7 @@ public class BalconyDoorClimateService {
             synchronized (stateLock) {
                 mode = Mode.RECOVERING_HUMIDITY;
                 recoveryStartedUtc = utc;
+                recoveryStartAh = currentAh;
                 recoveryTargetAh = targetAh;
                 closedSinceUtc = null;
                 toPersist = snapshotForPersistenceLocked();
@@ -485,13 +492,23 @@ public class BalconyDoorClimateService {
         Appliance deh = applianceRepository.findById(DEH_CODE).orElse(null);
 
         Double targetAh = resolveDehTargetAh(deh);
-        if (targetAh != null) {
-            synchronized (stateLock) {
-                recoveryTargetAh = targetAh;
-            }
-        }
         Double currentAh = resolveCurrentAh(deh, utc);
         Double currentTemp = resolveCurrentTemp(ac, utc);
+        boolean persistStartPeak = false;
+        PersistedState peakSnapshot = null;
+        synchronized (stateLock) {
+            if (targetAh != null) {
+                recoveryTargetAh = targetAh;
+            }
+            if (currentAh != null && (recoveryStartAh == null || currentAh > recoveryStartAh)) {
+                recoveryStartAh = currentAh;
+                persistStartPeak = true;
+                peakSnapshot = snapshotForPersistenceLocked();
+            }
+        }
+        if (persistStartPeak) {
+            persistState(peakSnapshot);
+        }
 
         String exitReason = null;
         if (ac == null || ac.getState() != ON) {
@@ -575,6 +592,7 @@ public class BalconyDoorClimateService {
         closedSinceUtc = null;
         pausedSinceUtc = null;
         recoveryStartedUtc = null;
+        recoveryStartAh = null;
         recoveryTargetAh = null;
     }
 
@@ -589,7 +607,8 @@ public class BalconyDoorClimateService {
                 acLockedByDoor,
                 dehLockedByDoor,
                 formatTime(acPreviousLockedUntilUtc),
-                recoveryTargetAh
+                recoveryTargetAh,
+                recoveryStartAh
         );
     }
 
