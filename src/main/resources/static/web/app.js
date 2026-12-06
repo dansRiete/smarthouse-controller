@@ -20,6 +20,8 @@
     backoffMs: POLL_ACTIVE_MS,
     pollTimer: null,
     lockTargetCode: null,
+    lockPendingUntilMs: null,
+    lockDebounceTimer: null,
     pendingAcSettingC: null,
     acDebounceTimer: null,
     pendingDehSettingAh: null,
@@ -38,6 +40,7 @@
 
     acCard: document.getElementById('acCard'),
     acStatusPill: document.getElementById('acStatusPill'),
+    acOffBtn: document.getElementById('acOffBtn'),
     acLockBtn: document.getElementById('acLockBtn'),
     acLockLabel: document.getElementById('acLockLabel'),
     acDoorBanner: document.getElementById('acDoorBanner'),
@@ -54,6 +57,7 @@
     dehCard: document.getElementById('dehCard'),
     dehStatusPill: document.getElementById('dehStatusPill'),
     dehQuietPill: document.getElementById('dehQuietPill'),
+    dehOffBtn: document.getElementById('dehOffBtn'),
     dehLockBtn: document.getElementById('dehLockBtn'),
     dehLockLabel: document.getElementById('dehLockLabel'),
     dehDoorBanner: document.getElementById('dehDoorBanner'),
@@ -72,15 +76,20 @@
 
     co2QualityPill: document.getElementById('co2QualityPill'),
     co2List: document.getElementById('co2List'),
-    ventilatedList: document.getElementById('ventilatedList'),
+    ventilatedSection: document.getElementById('ventilatedSection'),
+    ventilatedAge: document.getElementById('ventilatedAge'),
 
     chartsGrid: document.getElementById('chartsGrid'),
     chartsRefreshBtn: document.getElementById('chartsRefreshBtn'),
 
     lockModal: document.getElementById('lockModal'),
     lockModalTitle: document.getElementById('lockModalTitle'),
+    lockCloseXBtn: document.getElementById('lockCloseXBtn'),
+    lockStatusBox: document.getElementById('lockStatusBox'),
+    lockStatusMain: document.getElementById('lockStatusMain'),
+    lockStatusSub: document.getElementById('lockStatusSub'),
     lockUnlockBtn: document.getElementById('lockUnlockBtn'),
-    lockCancelBtn: document.getElementById('lockCancelBtn'),
+    lockDoneBtn: document.getElementById('lockDoneBtn'),
     toast: document.getElementById('toast')
   };
 
@@ -137,7 +146,7 @@
 
   function formatDuration(seconds) {
     if (seconds == null || seconds <= 0) return '';
-    const mins = Math.ceil(seconds / 60);
+    const mins = Math.max(1, Math.round(seconds / 60));
     if (mins < 60) return `${mins}m`;
     const h = Math.floor(mins / 60);
     const m = mins % 60;
@@ -151,35 +160,33 @@
     return Number.isNaN(ms) ? null : ms;
   }
 
-  function formatVentilatedAge(lastVentUtcStr, serverTimeUtcStr, currentCo2) {
-    if (currentCo2 != null && currentCo2 < 600) {
-      return { text: 'Less than 1 hour', fresh: true, old: false, tooltip: 'Currently at BREEZE (< 600 ppm)' };
-    }
+  function formatVentilatedAge(lastVentUtcStr, serverTimeUtcStr, roomLabel) {
     const ventMs = parseUtcIso(lastVentUtcStr);
     if (ventMs == null) {
-      return { text: '> 14 days ago', fresh: false, old: true, tooltip: 'No BREEZE (< 600 ppm) reading in last 14 days' };
+      return { text: '> 14 days ago', fresh: false, old: true, tooltip: 'No <600 ppm reading in last 14 days' };
     }
     const nowMs = parseUtcIso(serverTimeUtcStr) ?? Date.now();
     const diffMinutes = Math.max(0, Math.floor((nowMs - ventMs) / 60000));
     const localTime = new Date(ventMs).toLocaleString([], {
       weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
     });
+    const who = roomLabel ? `${roomLabel} · ` : '';
 
     if (diffMinutes < 60) {
-      return { text: 'Less than 1 hour', fresh: true, old: false, tooltip: `Last BREEZE: ${localTime}` };
+      return { text: 'Less than 1 hour', fresh: true, old: false, tooltip: `Last <600 ppm: ${who}${localTime}` };
     }
     const hours = Math.floor(diffMinutes / 60);
     if (hours === 1) {
-      return { text: '1 hour ago', fresh: false, old: false, tooltip: `Last BREEZE: ${localTime}` };
+      return { text: '1 hour ago', fresh: false, old: false, tooltip: `Last <600 ppm: ${who}${localTime}` };
     }
     if (hours < 24) {
-      return { text: `${hours} hours ago`, fresh: false, old: false, tooltip: `Last BREEZE: ${localTime}` };
+      return { text: `${hours} hours ago`, fresh: false, old: false, tooltip: `Last <600 ppm: ${who}${localTime}` };
     }
     const days = Math.floor(hours / 24);
     if (days === 1) {
-      return { text: '1 day ago', fresh: false, old: true, tooltip: `Last BREEZE: ${localTime}` };
+      return { text: '1 day ago', fresh: false, old: true, tooltip: `Last <600 ppm: ${who}${localTime}` };
     }
-    return { text: `${days} days ago`, fresh: false, old: true, tooltip: `Last BREEZE: ${localTime}` };
+    return { text: `${days} days ago`, fresh: false, old: true, tooltip: `Last <600 ppm: ${who}${localTime}` };
   }
 
   function applianceLabel(code) {
@@ -250,17 +257,33 @@
     }
   }
 
+  async function patchApplianceRaw(code, body) {
+    const resp = await fetch(`../appliances/${encodeURIComponent(code)}?requesterId=${REQUESTER_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp;
+  }
+
   async function patchAppliance(code, body) {
     try {
-      const resp = await fetch(`../appliances/${encodeURIComponent(code)}?requesterId=${REQUESTER_ID}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      await patchApplianceRaw(code, body);
       await fetchState();
     } catch (err) {
       showToast(`Failed to update ${applianceLabel(code)}`);
+    }
+  }
+
+  async function turnOffAndLockIndefinitely(code) {
+    try {
+      await patchApplianceRaw(code, { state: 'OFF' });
+      await patchApplianceRaw(code, { locked: true, lockedUntil: 'null' });
+      await fetchState();
+      showToast(`${applianceLabel(code)} turned off & locked`);
+    } catch (err) {
+      showToast(`Failed to turn off ${applianceLabel(code)}`);
     }
   }
 
@@ -379,6 +402,7 @@
 
       el.acPowerBtn.textContent = isOn ? 'AC ON' : 'AC OFF';
       el.acPowerBtn.className = 'power-btn' + (isOn ? ' is-on-ac' : '');
+      el.acOffBtn.classList.toggle('is-off-locked', !isOn && Boolean(ac.locked) && !ac.lockedUntilUtc);
 
       renderLockButton(el.acLockBtn, el.acLockLabel, ac);
     }
@@ -439,6 +463,7 @@
 
       el.dehPowerBtn.textContent = isOn ? 'DEHUMIDIFIER ON' : 'DEHUMIDIFIER OFF';
       el.dehPowerBtn.className = 'power-btn' + (isOn ? ' is-on-deh' : '');
+      el.dehOffBtn.classList.toggle('is-off-locked', !isOn && Boolean(deh.locked) && !deh.lockedUntilUtc);
 
       renderLockButton(el.dehLockBtn, el.dehLockLabel, deh);
     }
@@ -451,6 +476,10 @@
       el.fanPowerBtn.classList.remove('hidden');
     } else {
       el.fanPowerBtn.classList.add('hidden');
+    }
+
+    if (state.lockTargetCode && !el.lockModal.classList.contains('hidden')) {
+      renderLockModalStatus();
     }
   }
 
@@ -566,28 +595,135 @@
   }
 
   function renderVentilated(rooms, serverTimeUtc) {
-    el.ventilatedList.innerHTML = rooms.map(r => {
-      const age = formatVentilatedAge(r.lastVentilatedUtc, serverTimeUtc, r.co2);
-      const cls = age.fresh ? 'vent-fresh' : (age.old ? 'vent-old' : '');
-      return `
-        <div class="vent-row" title="${escapeHtml(age.tooltip)}">
-          <span class="vent-room">${escapeHtml(r.label)}</span>
-          <span class="vent-age ${cls}">${escapeHtml(age.text)}</span>
-        </div>
-      `;
-    }).join('');
+    const freshRooms = rooms.filter(r => r.co2 != null && r.co2 < 600);
+    let age;
+    if (freshRooms.length > 0) {
+      const labels = freshRooms.map(r => r.label).join(', ');
+      age = { text: 'Less than 1 hour', fresh: true, old: false, tooltip: `Currently <600 ppm (${labels})` };
+    } else {
+      let bestMs = null;
+      let bestUtc = null;
+      let bestLabel = null;
+      for (const r of rooms) {
+        const ms = parseUtcIso(r.lastVentilatedUtc);
+        if (ms != null && (bestMs == null || ms > bestMs)) {
+          bestMs = ms;
+          bestUtc = r.lastVentilatedUtc;
+          bestLabel = r.label;
+        }
+      }
+      age = formatVentilatedAge(bestUtc, serverTimeUtc, bestLabel);
+    }
+    el.ventilatedAge.textContent = age.text;
+    el.ventilatedAge.className = 'vent-age' + (age.fresh ? ' vent-fresh' : (age.old ? ' vent-old' : ''));
+    el.ventilatedSection.title = age.tooltip;
+  }
+
+  function renderLockModalStatus() {
+    const code = state.lockTargetCode;
+    if (!code) return;
+    const app = state.data && state.data.appliances && state.data.appliances[code];
+    if (!app) return;
+
+    const pendingMs = state.lockPendingUntilMs;
+    if (pendingMs != null) {
+      const remSec = Math.max(60, Math.round((pendingMs - Date.now()) / 1000));
+      const untilLocal = new Date(pendingMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      el.lockStatusBox.className = 'modal-status is-locked';
+      el.lockStatusMain.textContent = `🔒 Locked for ${formatDuration(remSec)}`;
+      el.lockStatusSub.textContent = `Until ${untilLocal} · tap durations below to add time`;
+      el.lockUnlockBtn.classList.remove('hidden');
+      return;
+    }
+
+    if (app.locked) {
+      el.lockStatusBox.className = 'modal-status is-locked';
+      if (app.lockedUntilUtc) {
+        const untilMs = parseUtcIso(app.lockedUntilUtc);
+        const remSec = app.lockedRemainingSeconds != null
+          ? app.lockedRemainingSeconds
+          : (untilMs != null ? Math.max(0, Math.round((untilMs - Date.now()) / 1000)) : null);
+        const untilLocal = untilMs != null
+          ? new Date(untilMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+          : '';
+        el.lockStatusMain.textContent = remSec ? `🔒 Locked for ${formatDuration(remSec)}` : '🔒 Locked';
+        el.lockStatusSub.textContent = untilLocal
+          ? `Until ${untilLocal} · tap durations below to add time`
+          : 'Tap durations below to add time';
+      } else {
+        el.lockStatusMain.textContent = '🔒 Locked indefinitely';
+        el.lockStatusSub.textContent = 'Tap a duration below to set a timer, or Unlock Now';
+      }
+      el.lockUnlockBtn.classList.remove('hidden');
+    } else {
+      el.lockStatusBox.className = 'modal-status';
+      el.lockStatusMain.textContent = 'Unlocked';
+      el.lockStatusSub.textContent = 'Tap durations below to add lock time';
+      el.lockUnlockBtn.classList.add('hidden');
+    }
   }
 
   function openLockModal(code) {
     const app = state.data && state.data.appliances && state.data.appliances[code];
     if (!app) return;
     state.lockTargetCode = code;
+    state.lockPendingUntilMs = null;
+    clearTimeout(state.lockDebounceTimer);
     el.lockModalTitle.textContent = `${applianceLabel(code)} Lock`;
-    el.lockUnlockBtn.classList.toggle('hidden', !app.locked);
+    renderLockModalStatus();
     el.lockModal.classList.remove('hidden');
   }
 
+  async function flushPendingLock(codeOverride) {
+    clearTimeout(state.lockDebounceTimer);
+    const code = codeOverride || state.lockTargetCode;
+    const targetMs = state.lockPendingUntilMs;
+    if (!code || targetMs == null) return;
+    try {
+      await patchApplianceRaw(code, { locked: true, lockedUntil: 'null' });
+      await patchApplianceRaw(code, { locked: true, lockedUntil: formatUtcYyyyMmDdHhMm(new Date(targetMs)) });
+      if (state.lockPendingUntilMs === targetMs) {
+        state.lockPendingUntilMs = null;
+        await fetchState();
+      }
+    } catch (err) {
+      if (state.lockPendingUntilMs === targetMs) {
+        state.lockPendingUntilMs = null;
+      }
+      showToast(`Failed to lock ${applianceLabel(code)}`);
+    }
+  }
+
+  function addCumulativeLockMinutes(deltaMins) {
+    const code = state.lockTargetCode;
+    if (!code) return;
+    const app = state.data && state.data.appliances && state.data.appliances[code];
+    const nowMs = Date.now();
+    let baseMs = nowMs;
+    if (state.lockPendingUntilMs != null && state.lockPendingUntilMs > nowMs) {
+      baseMs = state.lockPendingUntilMs;
+    } else if (app && app.locked && app.lockedUntilUtc) {
+      const existingMs = parseUtcIso(app.lockedUntilUtc);
+      if (existingMs != null && existingMs > nowMs) {
+        baseMs = existingMs;
+      }
+    }
+    // Round to nearest minute so yyyyMMdd-HHmm serialization matches displayed duration cleanly
+    const rawTargetMs = baseMs + deltaMins * 60 * 1000;
+    state.lockPendingUntilMs = Math.round(rawTargetMs / 60000) * 60000;
+    renderLockModalStatus();
+
+    clearTimeout(state.lockDebounceTimer);
+    state.lockDebounceTimer = setTimeout(() => {
+      flushPendingLock();
+    }, 240);
+  }
+
   function closeLockModal() {
+    const code = state.lockTargetCode;
+    if (state.lockPendingUntilMs != null) {
+      flushPendingLock(code);
+    }
     state.lockTargetCode = null;
     el.lockModal.classList.add('hidden');
   }
@@ -687,6 +823,7 @@
     if (!ac) return;
     patchAppliance('AC', { state: ac.state === 'ON' ? 'OFF' : 'ON' });
   });
+  el.acOffBtn.addEventListener('click', () => turnOffAndLockIndefinitely('AC'));
   el.acLockBtn.addEventListener('click', () => openLockModal('AC'));
 
   el.dehDownBtn.addEventListener('click', () => adjustDehSetting('-'));
@@ -696,6 +833,7 @@
     if (!deh) return;
     patchAppliance('DEH', { state: deh.state === 'ON' ? 'OFF' : 'ON' });
   });
+  el.dehOffBtn.addEventListener('click', () => turnOffAndLockIndefinitely('DEH'));
   el.dehLockBtn.addEventListener('click', () => openLockModal('DEH'));
 
   el.fanPowerBtn.addEventListener('click', () => {
@@ -704,34 +842,35 @@
     patchAppliance('FAN', { state: fan.state === 'ON' ? 'OFF' : 'ON' });
   });
 
-  el.lockCancelBtn.addEventListener('click', closeLockModal);
+  el.lockDoneBtn.addEventListener('click', closeLockModal);
+  el.lockCloseXBtn.addEventListener('click', closeLockModal);
   el.lockModal.addEventListener('click', e => {
     if (e.target === el.lockModal) closeLockModal();
   });
 
   el.lockUnlockBtn.addEventListener('click', async () => {
     const code = state.lockTargetCode;
-    closeLockModal();
+    clearTimeout(state.lockDebounceTimer);
+    state.lockPendingUntilMs = null;
     if (!code) return;
     await patchAppliance(code, { locked: false, lockedUntil: 'null' });
     showToast(`${applianceLabel(code)} unlocked`);
+    closeLockModal();
   });
 
   document.querySelectorAll('[data-lock-mins]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const code = state.lockTargetCode;
       const val = btn.getAttribute('data-lock-mins');
-      closeLockModal();
       if (!code) return;
       if (val === 'forever') {
+        clearTimeout(state.lockDebounceTimer);
+        state.lockPendingUntilMs = null;
         await patchAppliance(code, { locked: true, lockedUntil: 'null' });
-        showToast(`${applianceLabel(code)} locked`);
+        showToast(`${applianceLabel(code)} locked indefinitely`);
       } else {
         const mins = parseInt(val, 10);
-        const until = new Date(Date.now() + mins * 60 * 1000);
-        await patchAppliance(code, { locked: true, lockedUntil: 'null' });
-        await patchAppliance(code, { locked: true, lockedUntil: formatUtcYyyyMmDdHhMm(until) });
-        showToast(`${applianceLabel(code)} locked for ${mins}m`);
+        addCumulativeLockMinutes(mins);
       }
     });
   });

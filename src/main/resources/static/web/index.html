@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <div class="web-shell">
@@ -37,9 +37,12 @@
             <span class="card-eyebrow">CLIMATE · AC</span>
             <span id="acStatusPill" class="status-pill status-idle">IDLE</span>
           </div>
-          <button id="acLockBtn" class="pill-btn" type="button">
-            <span id="acLockLabel">Unlocked</span>
-          </button>
+          <div class="card-header-actions">
+            <button id="acOffBtn" class="pill-btn pill-btn-off" type="button" title="Turn off AC and lock indefinitely">⏻ OFF</button>
+            <button id="acLockBtn" class="pill-btn" type="button">
+              <span id="acLockLabel">Unlocked</span>
+            </button>
+          </div>
         </div>
 
         <div id="acDoorBanner" class="door-banner hidden"></div>
@@ -73,9 +76,12 @@
             <span id="dehStatusPill" class="status-pill status-idle">OFF</span>
             <span id="dehQuietPill" class="status-pill status-quiet hidden" title="Dehumidifier auto-start paused 22:00–09:00">QUIET</span>
           </div>
-          <button id="dehLockBtn" class="pill-btn" type="button">
-            <span id="dehLockLabel">Unlocked</span>
-          </button>
+          <div class="card-header-actions">
+            <button id="dehOffBtn" class="pill-btn pill-btn-off" type="button" title="Turn off Dehumidifier and lock indefinitely">⏻ OFF</button>
+            <button id="dehLockBtn" class="pill-btn" type="button">
+              <span id="dehLockLabel">Unlocked</span>
+            </button>
+          </div>
         </div>
 
         <div id="dehDoorBanner" class="door-banner hidden"></div>
@@ -119,9 +125,12 @@
           <div class="co2-empty">Waiting for CO₂ sensors...</div>
         </div>
 
-        <div class="vent-section">
-          <div class="vent-title">Last ventilated <span class="vent-hint">(BREEZE &lt; 600 ppm)</span></div>
-          <div id="ventilatedList" class="vent-list"></div>
+        <div id="ventilatedSection" class="vent-section" title="">
+          <div class="vent-label-group">
+            <span class="vent-title">Last ventilated</span>
+            <span class="vent-tag">&lt;600 ppm</span>
+          </div>
+          <span id="ventilatedAge" class="vent-age">--</span>
         </div>
       </article>
     </section>
@@ -156,20 +165,30 @@
     </section>
   </div>
 
-  <!-- Quick Lock Modal -->
-  <div id="lockModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+  <!-- Cumulative Lock Modal -->
+  <div id="lockModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lockModalTitle">
     <div class="modal-sheet">
-      <div class="modal-title" id="lockModalTitle">Lock AC</div>
-      <div class="modal-grid">
-        <button class="modal-btn" data-lock-mins="30" type="button">30 min</button>
-        <button class="modal-btn" data-lock-mins="60" type="button">1 hour</button>
-        <button class="modal-btn" data-lock-mins="120" type="button">2 hours</button>
-        <button class="modal-btn" data-lock-mins="240" type="button">4 hours</button>
-        <button class="modal-btn modal-btn-span" data-lock-mins="forever" type="button">Indefinite</button>
+      <div class="modal-header">
+        <div class="modal-title" id="lockModalTitle">AC Lock</div>
+        <button id="lockCloseXBtn" class="modal-close-btn" type="button" aria-label="Close">×</button>
       </div>
-      <div class="modal-actions">
-        <button id="lockUnlockBtn" class="modal-btn modal-btn-accent hidden" type="button">Unlock Now</button>
-        <button id="lockCancelBtn" class="modal-btn modal-btn-ghost" type="button">Cancel</button>
+
+      <div id="lockStatusBox" class="modal-status">
+        <div id="lockStatusMain" class="modal-status-main">Unlocked</div>
+        <div id="lockStatusSub" class="modal-status-sub">Tap durations below to add lock time</div>
+      </div>
+
+      <div class="modal-grid">
+        <button class="modal-btn modal-btn-dur" data-lock-mins="10" type="button">+10m</button>
+        <button class="modal-btn modal-btn-dur" data-lock-mins="30" type="button">+30m</button>
+        <button class="modal-btn modal-btn-dur" data-lock-mins="60" type="button">+1h</button>
+        <button class="modal-btn modal-btn-dur" data-lock-mins="360" type="button">+6h</button>
+        <button class="modal-btn modal-btn-span" data-lock-mins="forever" type="button">Lock Indefinitely</button>
+      </div>
+
+      <div class="modal-actions-row">
+        <button id="lockUnlockBtn" class="modal-btn modal-btn-danger hidden" type="button">Unlock Now</button>
+        <button id="lockDoneBtn" class="modal-btn modal-btn-primary" type="button">Done</button>
       </div>
     </div>
   </div>
@@ -177,6 +196,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
