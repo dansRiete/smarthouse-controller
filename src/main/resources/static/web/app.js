@@ -388,6 +388,7 @@
     const ac = d.appliances && d.appliances.AC;
     if (ac) {
       const isOn = ac.state === 'ON';
+      const isOffLocked = !isOn && Boolean(ac.locked) && !ac.lockedUntilUtc;
       el.acCard.classList.toggle('state-on', isOn);
       el.acActualValue.textContent = formatTemp(ac.actual, 1);
       el.acActualUnit.textContent = tempUnit();
@@ -397,12 +398,20 @@
       el.acTargetDir.textContent = isOn ? 'OFF AT' : 'ON AT';
       el.acTargetValue.textContent = ac.target != null ? `${formatTemp(ac.target, 1)}${tempUnit()}` : '--';
 
-      el.acStatusPill.textContent = isOn ? 'COOLING' : 'IDLE';
-      el.acStatusPill.className = 'status-pill ' + (isOn ? 'status-cooling' : 'status-idle');
+      if (isOn) {
+        el.acStatusPill.textContent = 'COOLING';
+        el.acStatusPill.className = 'status-pill status-cooling';
+      } else if (isOffLocked) {
+        el.acStatusPill.textContent = 'OFF';
+        el.acStatusPill.className = 'status-pill status-poor';
+      } else {
+        el.acStatusPill.textContent = 'IDLE';
+        el.acStatusPill.className = 'status-pill status-idle';
+      }
 
       el.acPowerBtn.textContent = isOn ? 'AC ON' : 'AC OFF';
       el.acPowerBtn.className = 'power-btn' + (isOn ? ' is-on-ac' : '');
-      el.acOffBtn.classList.toggle('is-off-locked', !isOn && Boolean(ac.locked) && !ac.lockedUntilUtc);
+      el.acOffBtn.classList.toggle('is-off-locked', isOffLocked);
 
       renderLockButton(el.acLockBtn, el.acLockLabel, ac);
     }
@@ -458,12 +467,21 @@
       const actualAhStr = deh.actual != null ? deh.actual.toFixed(1) : '--';
       el.dehTargetStrip.title = `AH ${actualAhStr} · SET ${setAhStr} · ${isOn ? 'OFF AT' : 'ON AT'} ${targetAhStr} mg/m³`;
 
-      el.dehStatusPill.textContent = isOn ? 'RUNNING' : 'OFF';
-      el.dehStatusPill.className = 'status-pill ' + (isOn ? 'status-good' : 'status-idle');
+      const isOffLocked = !isOn && Boolean(deh.locked) && !deh.lockedUntilUtc;
+      if (isOn) {
+        el.dehStatusPill.textContent = 'RUNNING';
+        el.dehStatusPill.className = 'status-pill status-good';
+      } else if (isOffLocked) {
+        el.dehStatusPill.textContent = 'OFF';
+        el.dehStatusPill.className = 'status-pill status-poor';
+      } else {
+        el.dehStatusPill.textContent = 'IDLE';
+        el.dehStatusPill.className = 'status-pill status-idle';
+      }
 
       el.dehPowerBtn.textContent = isOn ? 'DEHUMIDIFIER ON' : 'DEHUMIDIFIER OFF';
       el.dehPowerBtn.className = 'power-btn' + (isOn ? ' is-on-deh' : '');
-      el.dehOffBtn.classList.toggle('is-off-locked', !isOn && Boolean(deh.locked) && !deh.lockedUntilUtc);
+      el.dehOffBtn.classList.toggle('is-off-locked', isOffLocked);
 
       renderLockButton(el.dehLockBtn, el.dehLockLabel, deh);
     }
@@ -595,6 +613,11 @@
   }
 
   function renderVentilated(rooms, serverTimeUtc) {
+    const withCo2 = rooms.filter(r => r.co2 != null);
+    const overallLvl = withCo2.length > 0
+      ? co2Level(Math.max(...withCo2.map(r => r.co2)))
+      : null;
+
     const freshRooms = rooms.filter(r => r.co2 != null && r.co2 < 600);
     let age;
     if (freshRooms.length > 0) {
@@ -615,7 +638,7 @@
       age = formatVentilatedAge(bestUtc, serverTimeUtc, bestLabel);
     }
     el.ventilatedAge.textContent = age.text;
-    el.ventilatedAge.className = 'vent-age' + (age.fresh ? ' vent-fresh' : (age.old ? ' vent-old' : ''));
+    el.ventilatedAge.className = 'vent-age' + (overallLvl ? ` ${overallLvl.cls}` : '');
     el.ventilatedSection.title = age.tooltip;
   }
 
