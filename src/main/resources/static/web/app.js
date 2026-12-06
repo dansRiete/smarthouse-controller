@@ -52,8 +52,11 @@
     acActualValue: document.getElementById('acActualValue'),
     acActualUnit: document.getElementById('acActualUnit'),
     acSetValue: document.getElementById('acSetValue'),
-    acTargetDir: document.getElementById('acTargetDir'),
-    acTargetValue: document.getElementById('acTargetValue'),
+    acHystBar: document.getElementById('acHystBar'),
+    acOffAtLabel: document.getElementById('acOffAtLabel'),
+    acOnAtLabel: document.getElementById('acOnAtLabel'),
+    acHystMid: document.getElementById('acHystMid'),
+    acHystDot: document.getElementById('acHystDot'),
     acDownBtn: document.getElementById('acDownBtn'),
     acUpBtn: document.getElementById('acUpBtn'),
     acPowerBtn: document.getElementById('acPowerBtn'),
@@ -71,8 +74,11 @@
     dehActualRh: document.getElementById('dehActualRh'),
     dehTargetStrip: document.getElementById('dehTargetStrip'),
     dehSetValue: document.getElementById('dehSetValue'),
-    dehTargetDir: document.getElementById('dehTargetDir'),
-    dehTargetValue: document.getElementById('dehTargetValue'),
+    dehHystBar: document.getElementById('dehHystBar'),
+    dehOffAtLabel: document.getElementById('dehOffAtLabel'),
+    dehOnAtLabel: document.getElementById('dehOnAtLabel'),
+    dehHystMid: document.getElementById('dehHystMid'),
+    dehHystDot: document.getElementById('dehHystDot'),
     dehDownBtn: document.getElementById('dehDownBtn'),
     dehUpBtn: document.getElementById('dehUpBtn'),
     dehPowerBtn: document.getElementById('dehPowerBtn'),
@@ -425,6 +431,25 @@
     return h >= 22 || h < 9;
   }
 
+  function updateHystBar(barEl, midEl, dotEl, lowVal, setVal, highVal, actualVal, activeCls, isOffLocked) {
+    barEl.classList.toggle('is-off-locked', isOffLocked);
+    const span = (highVal != null && lowVal != null) ? (highVal - lowVal) : 0;
+    if (span > 0 && setVal != null) {
+      const midPct = Math.max(5, Math.min(95, ((setVal - lowVal) / span) * 100));
+      midEl.style.left = `${midPct.toFixed(1)}%`;
+    } else {
+      midEl.style.left = '50%';
+    }
+
+    if (isOffLocked || actualVal == null || span <= 0) {
+      dotEl.className = 'hyst-dot hidden';
+      return;
+    }
+    const pct = Math.max(0, Math.min(100, ((actualVal - lowVal) / span) * 100));
+    dotEl.style.left = `${pct.toFixed(1)}%`;
+    dotEl.className = `hyst-dot ${activeCls}`;
+  }
+
   function render() {
     const d = state.data;
     if (!d) return;
@@ -465,8 +490,15 @@
       el.acSetValue.textContent = ac.setting != null
         ? `${formatTemp(ac.setting, state.useFahrenheit ? 0 : 2)}${tempUnit()}`
         : '--';
-      el.acTargetDir.textContent = isOn ? 'OFF AT' : 'ON AT';
-      el.acTargetValue.textContent = ac.target != null ? `${formatTemp(ac.target, 1)}${tempUnit()}` : '--';
+      const acLow = ac.setting != null ? ac.setting - (ac.hysteresisOff ?? 0.5) : null;
+      const acHigh = ac.setting != null ? ac.setting + (ac.hysteresisOn ?? 0.5) : null;
+      el.acOffAtLabel.textContent = acLow != null ? `${formatTemp(acLow, 1)}°` : '--°';
+      el.acOnAtLabel.textContent = acHigh != null ? `${formatTemp(acHigh, 1)}°` : '--°';
+      updateHystBar(
+        el.acHystBar, el.acHystMid, el.acHystDot,
+        acLow, ac.setting, acHigh, ac.actual,
+        isOn ? 'ac-on' : 'idle', isOffLocked
+      );
 
       if (isOffLocked) {
         el.acStatusPill.className = 'status-pill hidden';
@@ -521,9 +553,13 @@
       el.dehBucketAlert.classList.toggle('hidden', !d.dehBucketFullSuspected);
       el.dehQuietPill.classList.toggle('hidden', !isServerQuietHours(d.serverTimeLocal));
 
+      const isOffLocked = isApplianceOffLocked(deh);
       const rhHero = deh.actualRh != null ? Math.round(deh.actualRh) : null;
       const setRh = deh.setting != null ? Math.round(ahToRh(deh.setting, refTempC)) : null;
-      const targetRh = deh.target != null ? Math.round(ahToRh(deh.target, liveTempC)) : null;
+      const dehLowAh = deh.setting != null ? deh.setting - (deh.hysteresisOff ?? 0.5) : null;
+      const dehHighAh = deh.setting != null ? deh.setting + (deh.hysteresisOn ?? 0.5) : null;
+      const lowRh = dehLowAh != null ? Math.round(ahToRh(dehLowAh, liveTempC)) : null;
+      const highRh = dehHighAh != null ? Math.round(ahToRh(dehHighAh, liveTempC)) : null;
 
       el.dehActualRh.textContent = rhHero != null ? `${rhHero}` : '--';
       el.dehHeroRow.title = deh.actual != null ? `Absolute humidity: ${deh.actual.toFixed(1)} mg/m³` : '';
@@ -532,17 +568,27 @@
       el.dehSetValue.textContent = setRh != null
         ? `${setRh}%${showAh && deh.setting != null ? `(${formatAhShort(deh.setting)})` : ''}`
         : '--%';
-      el.dehTargetDir.textContent = isOn ? 'OFF AT' : 'ON AT';
-      el.dehTargetValue.textContent = targetRh != null
-        ? `${targetRh}%${showAh && deh.target != null ? `(${formatAhShort(deh.target)})` : ''}`
+      el.dehOffAtLabel.textContent = lowRh != null
+        ? `${lowRh}%${showAh && dehLowAh != null ? `(${formatAhShort(dehLowAh)})` : ''}`
+        : '--%';
+      el.dehOnAtLabel.textContent = highRh != null
+        ? `${highRh}%${showAh && dehHighAh != null ? `(${formatAhShort(dehHighAh)})` : ''}`
         : '--%';
 
-      const setAhStr = deh.setting != null ? deh.setting.toFixed(2) : '--';
-      const targetAhStr = deh.target != null ? deh.target.toFixed(2) : '--';
-      const actualAhStr = deh.actual != null ? deh.actual.toFixed(1) : '--';
-      el.dehTargetStrip.title = `AH ${actualAhStr} · SET ${setAhStr} · ${isOn ? 'OFF AT' : 'ON AT'} ${targetAhStr} mg/m³`;
+      updateHystBar(
+        el.dehHystBar, el.dehHystMid, el.dehHystDot,
+        dehLowAh, deh.setting, dehHighAh, deh.actual,
+        isOn ? 'deh-on' : 'idle', isOffLocked
+      );
 
-      const isOffLocked = isApplianceOffLocked(deh);
+      const setAhStr = deh.setting != null ? deh.setting.toFixed(2) : '--';
+      const lowAhStr = dehLowAh != null ? dehLowAh.toFixed(2) : '--';
+      const highAhStr = dehHighAh != null ? dehHighAh.toFixed(2) : '--';
+      const actualAhStr = deh.actual != null ? deh.actual.toFixed(1) : '--';
+      const tip = `AH ${actualAhStr} · SET ${setAhStr} · OFF ${lowAhStr} · ON ${highAhStr} mg/m³`;
+      el.dehTargetStrip.title = tip;
+      el.dehHystBar.title = tip;
+
       if (isOffLocked) {
         el.dehStatusPill.className = 'status-pill hidden';
       } else if (isOn) {

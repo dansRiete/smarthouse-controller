@@ -375,6 +375,67 @@ html, body {
   color: var(--text-muted);
 }
 
+/* Hysteresis Range Track (Uniform Gray End Labels + Soft Dot) */
+.hyst-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(290px, 88%);
+  margin-top: 8px;
+}
+
+.hyst-end {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.hyst-bar.is-off-locked .hyst-end {
+  color: var(--text-muted);
+}
+
+.hyst-track {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.10);
+  border-radius: 999px;
+}
+
+.hyst-mid {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.hyst-dot {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  transition: left 0.5s ease, background-color 0.3s ease;
+}
+
+.hyst-dot.ac-on {
+  background: rgba(56, 189, 248, 0.72);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+}
+
+.hyst-dot.deh-on {
+  background: rgba(34, 197, 94, 0.72);
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.18);
+}
+
+.hyst-dot.idle {
+  background: rgba(148, 163, 184, 0.70);
+  box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.14);
+}
+
 /* Controls & Buttons (Uniform 50px height across AC and Humidity) */
 .stepper-row {
   display: grid;

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
   <div class="web-shell">
@@ -54,8 +54,14 @@
           </div>
           <div class="target-strip">
             <span class="target-item">SET <strong id="acSetValue">--</strong></span>
-            <span class="target-sep">·</span>
-            <span class="target-item"><span id="acTargetDir">NEXT</span> <strong id="acTargetValue">--</strong></span>
+          </div>
+          <div id="acHystBar" class="hyst-bar">
+            <span id="acOffAtLabel" class="hyst-end">--°</span>
+            <div class="hyst-track">
+              <div id="acHystMid" class="hyst-mid" style="left:50%"></div>
+              <div id="acHystDot" class="hyst-dot idle hidden" style="left:50%"></div>
+            </div>
+            <span id="acOnAtLabel" class="hyst-end">--°</span>
           </div>
         </div>
 
@@ -96,8 +102,14 @@
           </div>
           <div id="dehTargetStrip" class="target-strip" title="">
             <span class="target-item">SET <strong id="dehSetValue">--%</strong></span>
-            <span class="target-sep">·</span>
-            <span class="target-item"><span id="dehTargetDir">ON AT</span> <strong id="dehTargetValue">--%</strong></span>
+          </div>
+          <div id="dehHystBar" class="hyst-bar" title="">
+            <span id="dehOffAtLabel" class="hyst-end">--%</span>
+            <div class="hyst-track">
+              <div id="dehHystMid" class="hyst-mid" style="left:50%"></div>
+              <div id="dehHystDot" class="hyst-dot idle hidden" style="left:50%"></div>
+            </div>
+            <span id="dehOnAtLabel" class="hyst-end">--%</span>
           </div>
         </div>
 
@@ -196,6 +208,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

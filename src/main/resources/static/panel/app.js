@@ -12,27 +12,39 @@
   const CELSIUS_REVERT_MS = 10000;
   const SCREENSAVER_MOVE_MS = 5 * 60 * 1000;
   const GRAFANA_DASHBOARD_PATH = '/d-solo/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
+  const VALID_RANGES = new Set(['1h', '3h', '6h', '24h', '2d']);
+  const DEFAULT_REF_TEMP_C = 23.5;
+  const DEH_AH_REVEAL_MS = 5000;
+
+  const savedRange = localStorage.getItem('panel.chartRange') || '6h';
 
   const state = {
     data: null,
     activeTab: 'controls',
     chartMode: localStorage.getItem('panel.chartMode') || 'all',
-    chartRange: localStorage.getItem('panel.chartRange') || '6h',
+    chartRange: VALID_RANGES.has(savedRange) ? savedRange : '2d',
     useFahrenheit: true,
     unitRevertTimer: null,
     backoffMs: POLL_MS,
     pollTimer: null,
     lockTargetCode: null,
+    lockPendingUntilMs: null,
+    lockDebounceTimer: null,
     pendingAcSettingC: null,
+    pendingAcUnlock: false,
     acDebounceTimer: null,
+    pendingDehSettingAh: null,
+    pendingDehUnlock: false,
+    dehDebounceTimer: null,
+    showDehAhUntilMs: 0,
+    dehAhHideTimer: null,
     lastWakeSentAt: 0,
     uiBrightness: 0.72,
     activeUiBrightness: 0.72,
     localWakeUntil: 0,
     screensaverActive: false,
     screensaverMoveTimer: null,
-    ssPos: { x: null, y: null },
-    busy: false
+    ssPos: { x: null, y: null }
   };
 
   const el = {
@@ -52,43 +64,60 @@
 
     acCard: document.getElementById('acCard'),
     acStatusPill: document.getElementById('acStatusPill'),
+    acOffBtn: document.getElementById('acOffBtn'),
     acLockBtn: document.getElementById('acLockBtn'),
     acLockLabel: document.getElementById('acLockLabel'),
-    balconyDoorBanner: document.getElementById('balconyDoorBanner'),
+    acDoorBanner: document.getElementById('acDoorBanner'),
     acActualValue: document.getElementById('acActualValue'),
     acActualUnit: document.getElementById('acActualUnit'),
     acSetValue: document.getElementById('acSetValue'),
-    acTargetDir: document.getElementById('acTargetDir'),
-    acTargetValue: document.getElementById('acTargetValue'),
+    acHystBar: document.getElementById('acHystBar'),
+    acOffAtLabel: document.getElementById('acOffAtLabel'),
+    acOnAtLabel: document.getElementById('acOnAtLabel'),
+    acHystMid: document.getElementById('acHystMid'),
+    acHystDot: document.getElementById('acHystDot'),
     acDownBtn: document.getElementById('acDownBtn'),
     acUpBtn: document.getElementById('acUpBtn'),
     acPowerBtn: document.getElementById('acPowerBtn'),
     roomTempRow: document.getElementById('roomTempRow'),
 
-    co2QualityPill: document.getElementById('co2QualityPill'),
-    co2List: document.getElementById('co2List'),
-
     dehCard: document.getElementById('dehCard'),
     dehStatusPill: document.getElementById('dehStatusPill'),
+    dehQuietPill: document.getElementById('dehQuietPill'),
+    dehOffBtn: document.getElementById('dehOffBtn'),
     dehLockBtn: document.getElementById('dehLockBtn'),
     dehLockLabel: document.getElementById('dehLockLabel'),
+    dehDoorBanner: document.getElementById('dehDoorBanner'),
     dehBucketAlert: document.getElementById('dehBucketAlert'),
-    dehActualAh: document.getElementById('dehActualAh'),
+    dehHeroRow: document.getElementById('dehHeroRow'),
     dehActualRh: document.getElementById('dehActualRh'),
+    dehTargetStrip: document.getElementById('dehTargetStrip'),
     dehSetValue: document.getElementById('dehSetValue'),
-    dehTargetDir: document.getElementById('dehTargetDir'),
-    dehTargetValue: document.getElementById('dehTargetValue'),
-    dehPowerSub: document.getElementById('dehPowerSub'),
-    dehPowerValue: document.getElementById('dehPowerValue'),
+    dehHystBar: document.getElementById('dehHystBar'),
+    dehOffAtLabel: document.getElementById('dehOffAtLabel'),
+    dehOnAtLabel: document.getElementById('dehOnAtLabel'),
+    dehHystMid: document.getElementById('dehHystMid'),
+    dehHystDot: document.getElementById('dehHystDot'),
+    roomHumInline: document.getElementById('roomHumInline'),
     dehDownBtn: document.getElementById('dehDownBtn'),
     dehUpBtn: document.getElementById('dehUpBtn'),
     dehPowerBtn: document.getElementById('dehPowerBtn'),
     fanPowerBtn: document.getElementById('fanPowerBtn'),
 
+    co2Card: document.getElementById('co2Card'),
+    co2QualityPill: document.getElementById('co2QualityPill'),
+    co2List: document.getElementById('co2List'),
+    ventilatedSection: document.getElementById('ventilatedSection'),
+    ventilatedAge: document.getElementById('ventilatedAge'),
+
     lockModal: document.getElementById('lockModal'),
     lockModalTitle: document.getElementById('lockModalTitle'),
+    lockCloseXBtn: document.getElementById('lockCloseXBtn'),
+    lockStatusBox: document.getElementById('lockStatusBox'),
+    lockStatusMain: document.getElementById('lockStatusMain'),
+    lockStatusSub: document.getElementById('lockStatusSub'),
     lockUnlockBtn: document.getElementById('lockUnlockBtn'),
-    lockCancelBtn: document.getElementById('lockCancelBtn'),
+    lockDoneBtn: document.getElementById('lockDoneBtn'),
 
     screensaverOverlay: document.getElementById('screensaverOverlay'),
     ssWidget: document.getElementById('ssWidget'),
@@ -105,6 +134,38 @@
     return Math.round(((f - 32.0) * 5.0 / 9.0) * 100) / 100;
   }
 
+  // Matches TempUtils.calculateAbsoluteHumidity / calculateRelativeHumidityV2:
+  // ah = 6.112 * exp(17.67 * T / (243.5 + T)) * rh * 2.1674 / (273.15 + T)
+  function satAhAtTempC(tempC) {
+    const es = 6.112 * Math.exp((17.67 * tempC) / (tempC + 243.5));
+    return (216.74 * es) / (273.15 + tempC);
+  }
+
+  function ahToRh(ah, tempC) {
+    if (ah == null || tempC == null) return null;
+    const sat = satAhAtTempC(tempC);
+    if (sat <= 0) return null;
+    return Math.max(0, Math.min(100, (ah / sat) * 100.0));
+  }
+
+  function rhToAh(rh, tempC) {
+    const sat = satAhAtTempC(tempC);
+    return Math.round(((rh / 100.0) * sat) * 100) / 100;
+  }
+
+  function resolveDehRefTempC() {
+    const ac = state.data && state.data.appliances && state.data.appliances.AC;
+    if (ac && ac.setting != null) return ac.setting;
+    if (ac && ac.actual != null) return ac.actual;
+    return DEFAULT_REF_TEMP_C;
+  }
+
+  function resolveLiveIndoorTempC() {
+    const ac = state.data && state.data.appliances && state.data.appliances.AC;
+    if (ac && ac.actual != null) return ac.actual;
+    return resolveDehRefTempC();
+  }
+
   function formatTemp(celsius, decimals = 1) {
     if (celsius == null) return '--';
     const val = state.useFahrenheit ? cToF(celsius) : celsius;
@@ -115,13 +176,58 @@
     return state.useFahrenheit ? '°F' : '°C';
   }
 
+  function formatAhShort(v) {
+    if (v == null) return '--';
+    return Number(v.toFixed(1)).toString();
+  }
+
   function formatDuration(seconds) {
     if (seconds == null || seconds <= 0) return '';
-    const mins = Math.ceil(seconds / 60);
+    const mins = Math.max(1, Math.round(seconds / 60));
     if (mins < 60) return `${mins}m`;
     const h = Math.floor(mins / 60);
     const m = mins % 60;
     return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+
+  function parseUtcIso(str) {
+    if (!str || typeof str !== 'string') return null;
+    const iso = str.endsWith('Z') ? str : `${str}Z`;
+    const ms = Date.parse(iso);
+    return Number.isNaN(ms) ? null : ms;
+  }
+
+  function formatVentilatedAge(lastVentUtcStr, serverTimeUtcStr, roomLabel) {
+    const ventMs = parseUtcIso(lastVentUtcStr);
+    if (ventMs == null) {
+      return { text: '> 14 days ago', tooltip: 'No <600 ppm reading in last 14 days' };
+    }
+    const nowMs = parseUtcIso(serverTimeUtcStr) ?? Date.now();
+    const diffMinutes = Math.max(0, Math.floor((nowMs - ventMs) / 60000));
+    const localTime = new Date(ventMs).toLocaleString([], {
+      weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+    });
+    const who = roomLabel ? `${roomLabel} · ` : '';
+
+    if (diffMinutes < 60) {
+      return { text: 'Less than 1 hour', tooltip: `Last <600 ppm: ${who}${localTime}` };
+    }
+    const hours = Math.floor(diffMinutes / 60);
+    if (hours === 1) {
+      return { text: '1 hour ago', tooltip: `Last <600 ppm: ${who}${localTime}` };
+    }
+    if (hours < 24) {
+      return { text: `${hours} hours ago`, tooltip: `Last <600 ppm: ${who}${localTime}` };
+    }
+    const days = Math.floor(hours / 24);
+    if (days === 1) {
+      return { text: '1 day ago', tooltip: `Last <600 ppm: ${who}${localTime}` };
+    }
+    return { text: `${days} days ago`, tooltip: `Last <600 ppm: ${who}${localTime}` };
+  }
+
+  function applianceLabel(code) {
+    return code === 'DEH' ? 'DEHUMIDIFIER' : code;
   }
 
   function showToast(msg) {
@@ -138,7 +244,7 @@
   }
 
   function applyPixelShift() {
-    const dx = Math.floor(Math.random() * 9) - 4; // -4..+4 px
+    const dx = Math.floor(Math.random() * 9) - 4;
     const dy = Math.floor(Math.random() * 9) - 4;
     el.panelRoot.style.transform = `translate(${dx}px, ${dy}px)`;
   }
@@ -152,7 +258,36 @@
     try {
       const resp = await fetch('state', { cache: 'no-store' });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      state.data = await resp.json();
+      const nextData = await resp.json();
+      if (state.pendingAcSettingC != null && nextData.appliances && nextData.appliances.AC) {
+        const ac = nextData.appliances.AC;
+        ac.setting = state.pendingAcSettingC;
+        if (state.pendingAcUnlock) {
+          ac.locked = false;
+          ac.lockedUntilUtc = null;
+          ac.lockedRemainingSeconds = null;
+        }
+        if (ac.state === 'ON' && ac.hysteresisOff != null) {
+          ac.target = ac.setting - ac.hysteresisOff;
+        } else if (ac.hysteresisOn != null) {
+          ac.target = ac.setting + ac.hysteresisOn;
+        }
+      }
+      if (state.pendingDehSettingAh != null && nextData.appliances && nextData.appliances.DEH) {
+        const deh = nextData.appliances.DEH;
+        deh.setting = state.pendingDehSettingAh;
+        if (state.pendingDehUnlock) {
+          deh.locked = false;
+          deh.lockedUntilUtc = null;
+          deh.lockedRemainingSeconds = null;
+        }
+        if (deh.state === 'ON' && deh.hysteresisOff != null) {
+          deh.target = deh.setting - deh.hysteresisOff;
+        } else if (deh.hysteresisOn != null) {
+          deh.target = deh.setting + deh.hysteresisOn;
+        }
+      }
+      state.data = nextData;
       state.backoffMs = POLL_MS;
       setConnStatus(true);
       render();
@@ -164,17 +299,48 @@
     }
   }
 
+  async function patchApplianceRaw(code, body) {
+    const resp = await fetch(`../appliances/${encodeURIComponent(code)}?requesterId=${REQUESTER_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp;
+  }
+
   async function patchAppliance(code, body) {
     try {
-      const resp = await fetch(`../appliances/${encodeURIComponent(code)}?requesterId=${REQUESTER_ID}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      await patchApplianceRaw(code, body);
       await fetchState();
     } catch (err) {
-      showToast(`Failed to update ${code}`);
+      showToast(`Failed to update ${applianceLabel(code)}`);
+    }
+  }
+
+  function isApplianceOffLocked(app) {
+    return Boolean(app && app.state !== 'ON' && app.locked && !app.lockedUntilUtc);
+  }
+
+  async function toggleOffAndLockIndefinitely(code) {
+    const app = state.data && state.data.appliances && state.data.appliances[code];
+    if (isApplianceOffLocked(app)) {
+      try {
+        await patchApplianceRaw(code, { locked: false, lockedUntil: 'null' });
+        await fetchState();
+        showToast(`${applianceLabel(code)} resumed`);
+      } catch (err) {
+        showToast(`Failed to resume ${applianceLabel(code)}`);
+      }
+      return;
+    }
+    try {
+      await patchApplianceRaw(code, { state: 'OFF' });
+      await patchApplianceRaw(code, { locked: true, lockedUntil: 'null' });
+      await fetchState();
+      showToast(`${applianceLabel(code)} turned off & locked`);
+    } catch (err) {
+      showToast(`Failed to turn off ${applianceLabel(code)}`);
     }
   }
 
@@ -182,13 +348,21 @@
     const ac = state.data && state.data.appliances && state.data.appliances.AC;
     if (!ac || ac.setting == null) return;
 
+    const shouldUnlock = state.pendingAcUnlock || isApplianceOffLocked(ac);
+
     if (state.useFahrenheit) {
       const baseC = state.pendingAcSettingC != null ? state.pendingAcSettingC : ac.setting;
       const currentF = Math.round(cToF(baseC));
       const nextF = currentF + (direction === '+' ? 1 : -1);
       const nextC = fToC(nextF);
       state.pendingAcSettingC = nextC;
+      state.pendingAcUnlock = shouldUnlock;
       ac.setting = nextC;
+      if (shouldUnlock) {
+        ac.locked = false;
+        ac.lockedUntilUtc = null;
+        ac.lockedRemainingSeconds = null;
+      }
       if (ac.state === 'ON' && ac.hysteresisOff != null) {
         ac.target = nextC - ac.hysteresisOff;
       } else if (ac.hysteresisOn != null) {
@@ -199,13 +373,67 @@
       clearTimeout(state.acDebounceTimer);
       state.acDebounceTimer = setTimeout(async () => {
         const toSend = state.pendingAcSettingC;
+        const unlock = state.pendingAcUnlock;
         state.pendingAcSettingC = null;
-        await patchAppliance('AC', { setting: toSend });
+        state.pendingAcUnlock = false;
+        const body = unlock
+          ? { setting: toSend, locked: false, lockedUntil: 'null' }
+          : { setting: toSend };
+        await patchAppliance('AC', body);
       }, 280);
     } else {
       scheduleFahrenheitRevert();
-      patchAppliance('AC', { setting: direction });
+      const body = shouldUnlock
+        ? { setting: direction, locked: false, lockedUntil: 'null' }
+        : { setting: direction };
+      patchAppliance('AC', body);
     }
+  }
+
+  function adjustDehSetting(direction) {
+    const deh = state.data && state.data.appliances && state.data.appliances.DEH;
+    if (!deh || deh.setting == null) return;
+
+    const shouldUnlock = state.pendingDehUnlock || isApplianceOffLocked(deh);
+    const refTempC = resolveDehRefTempC();
+    const baseAh = state.pendingDehSettingAh != null ? state.pendingDehSettingAh : deh.setting;
+    const currentRh = Math.round(ahToRh(baseAh, refTempC));
+    const nextRh = Math.max(25, Math.min(80, currentRh + (direction === '+' ? 1 : -1)));
+    const nextAh = rhToAh(nextRh, refTempC);
+
+    state.pendingDehSettingAh = nextAh;
+    state.pendingDehUnlock = shouldUnlock;
+    state.showDehAhUntilMs = Date.now() + DEH_AH_REVEAL_MS;
+    clearTimeout(state.dehAhHideTimer);
+    state.dehAhHideTimer = setTimeout(() => {
+      state.showDehAhUntilMs = 0;
+      render();
+    }, DEH_AH_REVEAL_MS);
+
+    deh.setting = nextAh;
+    if (shouldUnlock) {
+      deh.locked = false;
+      deh.lockedUntilUtc = null;
+      deh.lockedRemainingSeconds = null;
+    }
+    if (deh.state === 'ON' && deh.hysteresisOff != null) {
+      deh.target = nextAh - deh.hysteresisOff;
+    } else if (deh.hysteresisOn != null) {
+      deh.target = nextAh + deh.hysteresisOn;
+    }
+    render();
+
+    clearTimeout(state.dehDebounceTimer);
+    state.dehDebounceTimer = setTimeout(async () => {
+      const toSend = state.pendingDehSettingAh;
+      const unlock = state.pendingDehUnlock;
+      state.pendingDehSettingAh = null;
+      state.pendingDehUnlock = false;
+      const body = unlock
+        ? { setting: toSend, locked: false, lockedUntil: 'null' }
+        : { setting: toSend };
+      await patchAppliance('DEH', body);
+    }, 280);
   }
 
   function scheduleFahrenheitRevert() {
@@ -219,15 +447,46 @@
     }
   }
 
+  function isServerQuietHours(serverTimeLocal) {
+    if (typeof serverTimeLocal === 'string' && serverTimeLocal.includes('T')) {
+      const hourStr = serverTimeLocal.split('T')[1].slice(0, 2);
+      const h = parseInt(hourStr, 10);
+      if (!Number.isNaN(h)) {
+        return h >= 22 || h < 9;
+      }
+    }
+    const h = new Date().getHours();
+    return h >= 22 || h < 9;
+  }
+
+  function updateHystBar(barEl, midEl, dotEl, lowVal, setVal, highVal, actualVal, activeCls, isOffLocked) {
+    barEl.classList.toggle('is-off-locked', isOffLocked);
+    const span = (highVal != null && lowVal != null) ? (highVal - lowVal) : 0;
+    if (span > 0 && setVal != null) {
+      const midPct = Math.max(5, Math.min(95, ((setVal - lowVal) / span) * 100));
+      midEl.style.left = `${midPct.toFixed(1)}%`;
+    } else {
+      midEl.style.left = '50%';
+    }
+
+    if (isOffLocked || actualVal == null || span <= 0) {
+      dotEl.className = 'hyst-dot hidden';
+      return;
+    }
+    const pct = Math.max(0, Math.min(100, ((actualVal - lowVal) / span) * 100));
+    dotEl.style.left = `${pct.toFixed(1)}%`;
+    dotEl.className = `hyst-dot ${activeCls}`;
+  }
+
   function render() {
     const d = state.data;
     if (!d) return;
 
     el.unitToggleBtn.textContent = tempUnit();
 
-    // Outdoor badge: OUT 24.3°C · 80% (18mg/m³)
+    // Outdoor badge: OUT 28°C · 75% (21mg/m³) — integer outdoor temp
     if (d.outdoor && d.outdoor.temp != null) {
-      const cStr = d.outdoor.temp.toFixed(1);
+      const cStr = Math.round(d.outdoor.temp);
       let humPart = '';
       if (d.outdoor.rh != null) {
         humPart = ` · ${Math.round(d.outdoor.rh)}%`;
@@ -243,31 +502,52 @@
       el.outdoorBadge.classList.add('hidden');
     }
 
+    const refTempC = resolveDehRefTempC();
+    const liveTempC = resolveLiveIndoorTempC();
+
     // AC card
     const ac = d.appliances && d.appliances.AC;
     if (ac) {
       const isOn = ac.state === 'ON';
+      const isOffLocked = isApplianceOffLocked(ac);
       el.acCard.classList.toggle('state-on', isOn);
       el.acActualValue.textContent = formatTemp(ac.actual, 1);
       el.acActualUnit.textContent = tempUnit();
       el.acSetValue.textContent = ac.setting != null
         ? `${formatTemp(ac.setting, state.useFahrenheit ? 0 : 2)}${tempUnit()}`
         : '--';
-      el.acTargetDir.textContent = isOn ? 'OFF AT' : 'ON AT';
-      el.acTargetValue.textContent = ac.target != null ? `${formatTemp(ac.target, 1)}${tempUnit()}` : '--';
 
-      el.acStatusPill.textContent = isOn ? 'COOLING' : 'IDLE';
-      el.acStatusPill.className = 'status-pill ' + (isOn ? 'status-cooling' : 'status-idle');
+      const acLow = ac.setting != null ? ac.setting - (ac.hysteresisOff ?? 0.5) : null;
+      const acHigh = ac.setting != null ? ac.setting + (ac.hysteresisOn ?? 0.5) : null;
+      el.acOffAtLabel.textContent = acLow != null ? `${formatTemp(acLow, 1)}°` : '--°';
+      el.acOnAtLabel.textContent = acHigh != null ? `${formatTemp(acHigh, 1)}°` : '--°';
+      updateHystBar(
+        el.acHystBar, el.acHystMid, el.acHystDot,
+        acLow, ac.setting, acHigh, ac.actual,
+        isOn ? 'ac-on' : 'idle', isOffLocked
+      );
+
+      if (isOffLocked) {
+        el.acStatusPill.className = 'status-pill hidden';
+      } else if (isOn) {
+        el.acStatusPill.textContent = 'COOLING';
+        el.acStatusPill.className = 'status-pill status-cooling';
+      } else {
+        el.acStatusPill.textContent = 'IDLE';
+        el.acStatusPill.className = 'status-pill status-idle';
+      }
 
       el.acPowerBtn.textContent = isOn ? 'AC ON' : 'AC OFF';
       el.acPowerBtn.className = 'power-btn' + (isOn ? ' is-on-ac' : '');
+      el.acOffBtn.classList.toggle('is-off-locked', isOffLocked);
+      el.acOffBtn.title = isOffLocked ? 'Resume AC auto control (unlock)' : 'Turn off AC and lock indefinitely';
 
       renderLockButton(el.acLockBtn, el.acLockLabel, ac);
     }
 
-    renderBalconyDoorBanner(d.balconyDoor);
+    renderDoorBanners(d.balconyDoor, liveTempC);
 
-    // Room mini temperatures
+    // Room mini temperatures (AC) + inline room RH (DEH) + CO2 + Last ventilated
     const rooms = d.rooms || [];
     el.roomTempRow.innerHTML = rooms.map(r => `
       <div class="room-mini${r.stale ? ' stale' : ''}">
@@ -276,36 +556,67 @@
       </div>
     `).join('');
 
-    // CO2 card
+    el.roomHumInline.innerHTML = rooms.map(r => {
+      const shortLabel = r.label === 'Living Room' ? 'Living' : r.label;
+      const rhText = r.rh != null ? `${Math.round(r.rh)}%` : '--%';
+      return `${escapeHtml(shortLabel)} <strong>${rhText}</strong>`;
+    }).join(' · ');
+
     renderCo2(rooms);
+    renderVentilated(rooms, d.serverTimeUtc);
     renderScreensaverData();
 
-    // DEH + FAN card
+    // DEH + FAN card (pure % display, AH-backed logic, 5s temporary AH reveal)
     const deh = d.appliances && d.appliances.DEH;
     if (deh) {
       const isOn = deh.state === 'ON';
+      const isOffLocked = isApplianceOffLocked(deh);
       el.dehCard.classList.toggle('state-on', isOn);
       el.dehCard.classList.toggle('alert-active', Boolean(d.dehBucketFullSuspected));
       el.dehBucketAlert.classList.toggle('hidden', !d.dehBucketFullSuspected);
+      el.dehQuietPill.classList.toggle('hidden', !isServerQuietHours(d.serverTimeLocal));
 
-      el.dehActualRh.textContent = deh.actualRh != null ? `${Math.round(deh.actualRh)}` : '--';
-      el.dehActualAh.textContent = deh.actual != null ? `${deh.actual.toFixed(1)} mg/m³` : '--.- mg/m³';
-      el.dehSetValue.textContent = deh.setting != null ? deh.setting.toFixed(2) : '--';
-      el.dehTargetDir.textContent = isOn ? 'OFF' : 'ON';
-      el.dehTargetValue.textContent = deh.target != null ? deh.target.toFixed(2) : '--';
+      const rhHero = deh.actualRh != null ? Math.round(deh.actualRh) : null;
+      const setRh = deh.setting != null ? Math.round(ahToRh(deh.setting, refTempC)) : null;
+      const dehLowAh = deh.setting != null ? deh.setting - (deh.hysteresisOff ?? 0.5) : null;
+      const dehHighAh = deh.setting != null ? deh.setting + (deh.hysteresisOn ?? 0.5) : null;
+      const lowRh = dehLowAh != null ? Math.round(ahToRh(dehLowAh, liveTempC)) : null;
+      const highRh = dehHighAh != null ? Math.round(ahToRh(dehHighAh, liveTempC)) : null;
 
-      if (d.dehPowerWatts != null) {
-        el.dehPowerValue.textContent = `${Math.round(d.dehPowerWatts)}W`;
-        el.dehPowerSub.classList.remove('hidden');
+      el.dehActualRh.textContent = rhHero != null ? `${rhHero}` : '--';
+      el.dehHeroRow.title = deh.actual != null ? `Absolute humidity: ${deh.actual.toFixed(1)} mg/m³` : '';
+
+      const showAh = Date.now() < state.showDehAhUntilMs;
+      el.dehSetValue.textContent = setRh != null
+        ? `${setRh}%${showAh && deh.setting != null ? `(${formatAhShort(deh.setting)})` : ''}`
+        : '--%';
+      el.dehOffAtLabel.textContent = lowRh != null
+        ? `${lowRh}%${showAh && dehLowAh != null ? `(${formatAhShort(dehLowAh)})` : ''}`
+        : '--%';
+      el.dehOnAtLabel.textContent = highRh != null
+        ? `${highRh}%${showAh && dehHighAh != null ? `(${formatAhShort(dehHighAh)})` : ''}`
+        : '--%';
+
+      updateHystBar(
+        el.dehHystBar, el.dehHystMid, el.dehHystDot,
+        dehLowAh, deh.setting, dehHighAh, deh.actual,
+        isOn ? 'deh-on' : 'idle', isOffLocked
+      );
+
+      if (isOffLocked) {
+        el.dehStatusPill.className = 'status-pill hidden';
+      } else if (isOn) {
+        el.dehStatusPill.textContent = 'RUNNING';
+        el.dehStatusPill.className = 'status-pill status-good';
       } else {
-        el.dehPowerSub.classList.add('hidden');
+        el.dehStatusPill.textContent = 'IDLE';
+        el.dehStatusPill.className = 'status-pill status-idle';
       }
 
-      el.dehStatusPill.textContent = isOn ? 'RUNNING' : 'OFF';
-      el.dehStatusPill.className = 'status-pill ' + (isOn ? 'status-good' : 'status-idle');
-
-      el.dehPowerBtn.textContent = isOn ? 'DEH ON' : 'DEH OFF';
+      el.dehPowerBtn.textContent = isOn ? 'DEHUMIDIFIER ON' : 'DEHUMIDIFIER OFF';
       el.dehPowerBtn.className = 'power-btn power-btn-sm' + (isOn ? ' is-on-deh' : '');
+      el.dehOffBtn.classList.toggle('is-off-locked', isOffLocked);
+      el.dehOffBtn.title = isOffLocked ? 'Resume Dehumidifier auto control (unlock)' : 'Turn off Dehumidifier and lock indefinitely';
 
       renderLockButton(el.dehLockBtn, el.dehLockLabel, deh);
     }
@@ -319,13 +630,18 @@
     } else {
       el.fanPowerBtn.classList.add('hidden');
     }
+
+    if (state.lockTargetCode && !el.lockModal.classList.contains('hidden')) {
+      renderLockModalStatus();
+    }
   }
 
-  function renderBalconyDoorBanner(door) {
-    if (!el.balconyDoorBanner) return;
+  function renderDoorBanners(door, liveTempC) {
     if (!door || !door.mode || door.mode === 'NORMAL') {
-      el.balconyDoorBanner.className = 'door-banner hidden';
-      el.balconyDoorBanner.textContent = '';
+      el.acDoorBanner.className = 'door-banner hidden';
+      el.acDoorBanner.textContent = '';
+      el.dehDoorBanner.className = 'door-banner hidden';
+      el.dehDoorBanner.textContent = '';
       return;
     }
 
@@ -333,20 +649,26 @@
       const grace = door.graceSeconds || 60;
       const elapsed = door.openSeconds != null ? door.openSeconds : 0;
       const rem = Math.max(0, grace - elapsed);
-      el.balconyDoorBanner.textContent = rem > 0
-        ? `BALCONY OPEN · PAUSING IN ${rem}s`
-        : 'BALCONY OPEN · PAUSING...';
-      el.balconyDoorBanner.className = 'door-banner door-banner-grace';
+      const msg = rem > 0 ? `BALCONY OPEN · PAUSING IN ${rem}s` : 'BALCONY OPEN · PAUSING...';
+      el.acDoorBanner.textContent = msg;
+      el.acDoorBanner.className = 'door-banner door-banner-grace';
+      el.dehDoorBanner.textContent = msg;
+      el.dehDoorBanner.className = 'door-banner door-banner-grace';
     } else if (door.mode === 'DOOR_OPEN_PAUSED') {
-      el.balconyDoorBanner.textContent = 'BALCONY OPEN · AC & DEH PAUSED';
-      el.balconyDoorBanner.className = 'door-banner door-banner-paused';
+      el.acDoorBanner.textContent = 'BALCONY OPEN · AC PAUSED';
+      el.acDoorBanner.className = 'door-banner door-banner-paused';
+      el.dehDoorBanner.textContent = 'BALCONY OPEN · DEHUMIDIFIER PAUSED';
+      el.dehDoorBanner.className = 'door-banner door-banner-paused';
     } else if (door.mode === 'RECOVERING_HUMIDITY') {
-      const targetStr = door.recoveryTargetAh != null ? ` → ${door.recoveryTargetAh.toFixed(1)} mg/m³` : '';
-      el.balconyDoorBanner.textContent = `AC HUMIDITY RECOVERY${targetStr}`;
-      el.balconyDoorBanner.className = 'door-banner door-banner-recovery';
+      const targetRh = door.recoveryTargetAh != null ? Math.round(ahToRh(door.recoveryTargetAh, liveTempC)) : null;
+      const targetStr = targetRh != null ? ` → ${targetRh}%` : '';
+      el.acDoorBanner.textContent = `AC HUMIDITY RECOVERY${targetStr}`;
+      el.acDoorBanner.className = 'door-banner door-banner-recovery';
+      el.dehDoorBanner.textContent = 'DEHUMIDIFIER PAUSED · AC RECOVERING';
+      el.dehDoorBanner.className = 'door-banner door-banner-recovery';
     } else {
-      el.balconyDoorBanner.className = 'door-banner hidden';
-      el.balconyDoorBanner.textContent = '';
+      el.acDoorBanner.className = 'door-banner hidden';
+      el.dehDoorBanner.className = 'door-banner hidden';
     }
   }
 
@@ -374,6 +696,7 @@
   function renderCo2(rooms) {
     const withCo2 = rooms.filter(r => r.co2 != null);
     if (withCo2.length === 0) {
+      el.co2Card.classList.remove('state-poor', 'state-severe');
       el.co2QualityPill.textContent = '--';
       el.co2QualityPill.className = 'status-pill status-idle';
       el.co2List.innerHTML = '<div class="co2-empty">No recent CO₂ readings</div>';
@@ -382,6 +705,8 @@
 
     const maxPpm = Math.max(...withCo2.map(r => r.co2));
     const overall = co2Level(maxPpm);
+    el.co2Card.classList.toggle('state-poor', overall.cls === 'co2-poor');
+    el.co2Card.classList.toggle('state-severe', overall.cls === 'co2-severe');
     el.co2QualityPill.textContent = overall.label;
     el.co2QualityPill.className = 'status-pill ' + overall.pill;
 
@@ -405,16 +730,140 @@
     }).join('');
   }
 
+  function renderVentilated(rooms, serverTimeUtc) {
+    const withCo2 = rooms.filter(r => r.co2 != null);
+    const overallLvl = withCo2.length > 0
+      ? co2Level(Math.max(...withCo2.map(r => r.co2)))
+      : null;
+
+    const freshRooms = rooms.filter(r => r.co2 != null && r.co2 < 600);
+    let age;
+    if (freshRooms.length > 0) {
+      const labels = freshRooms.map(r => r.label).join(', ');
+      age = { text: 'Less than 1 hour', tooltip: `Currently <600 ppm (${labels})` };
+    } else {
+      let bestMs = null;
+      let bestUtc = null;
+      let bestLabel = null;
+      for (const r of rooms) {
+        const ms = parseUtcIso(r.lastVentilatedUtc);
+        if (ms != null && (bestMs == null || ms > bestMs)) {
+          bestMs = ms;
+          bestUtc = r.lastVentilatedUtc;
+          bestLabel = r.label;
+        }
+      }
+      age = formatVentilatedAge(bestUtc, serverTimeUtc, bestLabel);
+    }
+    el.ventilatedAge.textContent = age.text;
+    el.ventilatedAge.className = 'vent-age' + (overallLvl ? ` ${overallLvl.cls}` : '');
+    el.ventilatedSection.title = age.tooltip;
+  }
+
+  function renderLockModalStatus() {
+    const code = state.lockTargetCode;
+    if (!code) return;
+    const app = state.data && state.data.appliances && state.data.appliances[code];
+    if (!app) return;
+
+    const pendingMs = state.lockPendingUntilMs;
+    if (pendingMs != null) {
+      const remSec = Math.max(60, Math.round((pendingMs - Date.now()) / 1000));
+      const untilLocal = new Date(pendingMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      el.lockStatusBox.className = 'modal-status is-locked';
+      el.lockStatusMain.textContent = `🔒 Locked for ${formatDuration(remSec)}`;
+      el.lockStatusSub.textContent = `Until ${untilLocal} · tap durations below to add time`;
+      el.lockUnlockBtn.classList.remove('hidden');
+      return;
+    }
+
+    if (app.locked) {
+      el.lockStatusBox.className = 'modal-status is-locked';
+      if (app.lockedUntilUtc) {
+        const untilMs = parseUtcIso(app.lockedUntilUtc);
+        const remSec = app.lockedRemainingSeconds != null
+          ? app.lockedRemainingSeconds
+          : (untilMs != null ? Math.max(0, Math.round((untilMs - Date.now()) / 1000)) : null);
+        const untilLocal = untilMs != null
+          ? new Date(untilMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+          : '';
+        el.lockStatusMain.textContent = remSec ? `🔒 Locked for ${formatDuration(remSec)}` : '🔒 Locked';
+        el.lockStatusSub.textContent = untilLocal
+          ? `Until ${untilLocal} · tap durations below to add time`
+          : 'Tap durations below to add time';
+      } else {
+        el.lockStatusMain.textContent = '🔒 Locked indefinitely';
+        el.lockStatusSub.textContent = 'Tap a duration below to set a timer, or Unlock Now';
+      }
+      el.lockUnlockBtn.classList.remove('hidden');
+    } else {
+      el.lockStatusBox.className = 'modal-status';
+      el.lockStatusMain.textContent = 'Unlocked';
+      el.lockStatusSub.textContent = 'Tap durations below to add lock time';
+      el.lockUnlockBtn.classList.add('hidden');
+    }
+  }
+
   function openLockModal(code) {
     const app = state.data && state.data.appliances && state.data.appliances[code];
     if (!app) return;
     state.lockTargetCode = code;
-    el.lockModalTitle.textContent = `${code} Lock`;
-    el.lockUnlockBtn.classList.toggle('hidden', !app.locked);
+    state.lockPendingUntilMs = null;
+    clearTimeout(state.lockDebounceTimer);
+    el.lockModalTitle.textContent = `${applianceLabel(code)} Lock`;
+    renderLockModalStatus();
     el.lockModal.classList.remove('hidden');
   }
 
+  async function flushPendingLock(codeOverride) {
+    clearTimeout(state.lockDebounceTimer);
+    const code = codeOverride || state.lockTargetCode;
+    const targetMs = state.lockPendingUntilMs;
+    if (!code || targetMs == null) return;
+    try {
+      await patchApplianceRaw(code, { locked: true, lockedUntil: 'null' });
+      await patchApplianceRaw(code, { locked: true, lockedUntil: formatUtcYyyyMmDdHhMm(new Date(targetMs)) });
+      if (state.lockPendingUntilMs === targetMs) {
+        state.lockPendingUntilMs = null;
+        await fetchState();
+      }
+    } catch (err) {
+      if (state.lockPendingUntilMs === targetMs) {
+        state.lockPendingUntilMs = null;
+      }
+      showToast(`Failed to lock ${applianceLabel(code)}`);
+    }
+  }
+
+  function addCumulativeLockMinutes(deltaMins) {
+    const code = state.lockTargetCode;
+    if (!code) return;
+    const app = state.data && state.data.appliances && state.data.appliances[code];
+    const nowMs = Date.now();
+    let baseMs = nowMs;
+    if (state.lockPendingUntilMs != null && state.lockPendingUntilMs > nowMs) {
+      baseMs = state.lockPendingUntilMs;
+    } else if (app && app.locked && app.lockedUntilUtc) {
+      const existingMs = parseUtcIso(app.lockedUntilUtc);
+      if (existingMs != null && existingMs > nowMs) {
+        baseMs = existingMs;
+      }
+    }
+    const rawTargetMs = baseMs + deltaMins * 60 * 1000;
+    state.lockPendingUntilMs = Math.round(rawTargetMs / 60000) * 60000;
+    renderLockModalStatus();
+
+    clearTimeout(state.lockDebounceTimer);
+    state.lockDebounceTimer = setTimeout(() => {
+      flushPendingLock();
+    }, 240);
+  }
+
   function closeLockModal() {
+    const code = state.lockTargetCode;
+    if (state.lockPendingUntilMs != null) {
+      flushPendingLock(code);
+    }
     state.lockTargetCode = null;
     el.lockModal.classList.add('hidden');
   }
@@ -526,7 +975,6 @@
 
     let nextX = pad + Math.random() * Math.max(0, maxX - pad);
     let nextY = pad + Math.random() * Math.max(0, maxY - pad);
-    // Try to pick a meaningfully different spot from the previous position
     if (state.ssPos.x != null) {
       for (let i = 0; i < 6; i++) {
         const cx = pad + Math.random() * Math.max(0, maxX - pad);
@@ -603,7 +1051,6 @@
 
   function notifyTouchWake(force = false) {
     const now = Date.now();
-    // Instant local wake while Node-RED syncs the 60s hold
     state.localWakeUntil = now + 3500;
     setScreensaver(false);
     applyUiBrightness(state.activeUiBrightness);
@@ -673,15 +1120,17 @@
     if (!ac) return;
     patchAppliance('AC', { state: ac.state === 'ON' ? 'OFF' : 'ON' });
   });
+  el.acOffBtn.addEventListener('click', () => toggleOffAndLockIndefinitely('AC'));
   el.acLockBtn.addEventListener('click', () => openLockModal('AC'));
 
-  el.dehDownBtn.addEventListener('click', () => patchAppliance('DEH', { setting: '-' }));
-  el.dehUpBtn.addEventListener('click', () => patchAppliance('DEH', { setting: '+' }));
+  el.dehDownBtn.addEventListener('click', () => adjustDehSetting('-'));
+  el.dehUpBtn.addEventListener('click', () => adjustDehSetting('+'));
   el.dehPowerBtn.addEventListener('click', () => {
     const deh = state.data?.appliances?.DEH;
     if (!deh) return;
     patchAppliance('DEH', { state: deh.state === 'ON' ? 'OFF' : 'ON' });
   });
+  el.dehOffBtn.addEventListener('click', () => toggleOffAndLockIndefinitely('DEH'));
   el.dehLockBtn.addEventListener('click', () => openLockModal('DEH'));
 
   el.fanPowerBtn.addEventListener('click', () => {
@@ -690,35 +1139,35 @@
     patchAppliance('FAN', { state: fan.state === 'ON' ? 'OFF' : 'ON' });
   });
 
-  el.lockCancelBtn.addEventListener('click', closeLockModal);
+  el.lockDoneBtn.addEventListener('click', closeLockModal);
+  el.lockCloseXBtn.addEventListener('click', closeLockModal);
   el.lockModal.addEventListener('click', e => {
     if (e.target === el.lockModal) closeLockModal();
   });
 
   el.lockUnlockBtn.addEventListener('click', async () => {
     const code = state.lockTargetCode;
-    closeLockModal();
+    clearTimeout(state.lockDebounceTimer);
+    state.lockPendingUntilMs = null;
     if (!code) return;
     await patchAppliance(code, { locked: false, lockedUntil: 'null' });
-    showToast(`${code} unlocked`);
+    showToast(`${applianceLabel(code)} unlocked`);
+    closeLockModal();
   });
 
   document.querySelectorAll('[data-lock-mins]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const code = state.lockTargetCode;
       const val = btn.getAttribute('data-lock-mins');
-      closeLockModal();
       if (!code) return;
       if (val === 'forever') {
+        clearTimeout(state.lockDebounceTimer);
+        state.lockPendingUntilMs = null;
         await patchAppliance(code, { locked: true, lockedUntil: 'null' });
-        showToast(`${code} locked`);
+        showToast(`${applianceLabel(code)} locked indefinitely`);
       } else {
         const mins = parseInt(val, 10);
-        const until = new Date(Date.now() + mins * 60 * 1000);
-        // Clear any existing timed lock first so duration is relative to now
-        await patchAppliance(code, { locked: true, lockedUntil: 'null' });
-        await patchAppliance(code, { locked: true, lockedUntil: formatUtcYyyyMmDdHhMm(until) });
-        showToast(`${code} locked for ${mins}m`);
+        addCumulativeLockMinutes(mins);
       }
     });
   });
