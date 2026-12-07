@@ -3,7 +3,6 @@ package com.alexsoft.smarthouse.appliance;
 import com.alexsoft.smarthouse.appliance.internal.ApplianceRepository;
 import com.alexsoft.smarthouse.core.GlobalSetting;
 import com.alexsoft.smarthouse.core.GlobalSettingRepository;
-import com.alexsoft.smarthouse.environment.IndicationRepositoryV3;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,8 +34,6 @@ class AcConsumptionServiceTest {
     @Mock
     private ApplianceRepository applianceRepository;
     @Mock
-    private IndicationRepositoryV3 indicationRepositoryV3;
-    @Mock
     private IndicationServiceV3 indicationServiceV3;
     @Mock
     private GlobalSettingRepository globalSettingRepository;
@@ -49,14 +46,9 @@ class AcConsumptionServiceTest {
     void setUp() {
         service = new AcConsumptionService(
                 applianceRepository,
-                indicationRepositoryV3,
                 indicationServiceV3,
                 globalSettingRepository
         );
-        lenient().when(indicationRepositoryV3.findTopByLocationIdAndMeasurementTypeOrderByUtcTimeDesc("AC", "energy"))
-                .thenReturn(Optional.empty());
-        lenient().when(indicationRepositoryV3.findTopByLocationIdAndMeasurementTypeOrderByUtcTimeDesc("AC", "money"))
-                .thenReturn(Optional.empty());
         lenient().when(globalSettingRepository.findById(AcConsumptionService.FPL_RATE_SETTING_KEY))
                 .thenReturn(Optional.of(GlobalSetting.builder()
                         .key(AcConsumptionService.FPL_RATE_SETTING_KEY)
@@ -81,13 +73,13 @@ class AcConsumptionServiceTest {
     }
 
     @Test
-    void coolingCycleAndCompressorOffDelayTailAccrueExactKwhAndUsd() {
+    void coolingCycleCompressorTailAndIdleRecordExactPerIntervalDeltas() {
         Appliance ac = appliance("AC", ON, 1.55, T0.minusMinutes(5));
         Appliance fan = appliance("FAN", OFF, 0.20, T0.minusHours(1));
         when(applianceRepository.findByIdForRead("AC")).thenReturn(Optional.of(ac));
         when(applianceRepository.findByIdForRead("FAN")).thenReturn(Optional.of(fan));
 
-        // First tick initializes baseline at T0 (no bogus elapsed runtime)
+        // First tick initializes baseline at T0 (delta = 0)
         service.recordTick(T0);
         Map<String, IndicationV3> baseline = captureLastSaved();
         assertThat(baseline.get("power").getValue(), closeTo(1550.0, 0.01));
@@ -98,27 +90,34 @@ class AcConsumptionServiceTest {
         assertThat(baseline.get("money").getUnit(), is("usd"));
         reset(indicationServiceV3);
 
-        // AC switches OFF at T0 + 60s
+        // AC switches OFF at T0 + 60s -> delta covers exact 60s of cooling
         LocalDateTime switchOffUtc = T0.plusSeconds(60);
         service.accrueBeforeStateChange(switchOffUtc, ac, null);
         ac.setState(OFF, switchOffUtc);
         service.recordAfterStateChange(switchOffUtc, ac, null);
 
         Map<String, IndicationV3> atSwitchOff = captureLastSaved();
-        double expectedKwh1 = 1.55 * (60.0 / 3600.0);
-        // Right at switchOff, 82s compressor off-delay is active so power is still 1550W
+        double expectedDelta1 = 1.55 * (60.0 / 3600.0);
         assertThat(atSwitchOff.get("power").getValue(), closeTo(1550.0, 0.01));
-        assertThat(atSwitchOff.get("energy").getValue(), closeTo(expectedKwh1, 1e-5));
-        assertThat(atSwitchOff.get("money").getValue(), closeTo(expectedKwh1 * 0.1433, 1e-5));
+        assertThat(atSwitchOff.get("energy").getValue(), closeTo(expectedDelta1, 1e-5));
+        assertThat(atSwitchOff.get("money").getValue(), closeTo(expectedDelta1 * 0.1433, 1e-5));
         reset(indicationServiceV3);
 
         // Next tick at T0 + 180s (120s after switchOff: 82s compressor tail + 38s idle)
         service.recordTick(T0.plusSeconds(180));
         Map<String, IndicationV3> afterTail = captureLastSaved();
-        double expectedTotalKwh = 1.55 * (142.0 / 3600.0);
+        double expectedDelta2 = 1.55 * (82.0 / 3600.0);
         assertThat(afterTail.get("power").getValue(), closeTo(0.0, 0.01));
-        assertThat(afterTail.get("energy").getValue(), closeTo(expectedTotalKwh, 1e-5));
-        assertThat(afterTail.get("money").getValue(), closeTo(expectedTotalKwh * 0.1433, 1e-5));
+        assertThat(afterTail.get("energy").getValue(), closeTo(expectedDelta2, 1e-5));
+        assertThat(afterTail.get("money").getValue(), closeTo(expectedDelta2 * 0.1433, 1e-5));
+        reset(indicationServiceV3);
+
+        // Next idle tick at T0 + 240s records 0 power, 0 kWh, 0 usd
+        service.recordTick(T0.plusSeconds(240));
+        Map<String, IndicationV3> idle = captureLastSaved();
+        assertThat(idle.get("power").getValue(), closeTo(0.0, 0.01));
+        assertThat(idle.get("energy").getValue(), closeTo(0.0, 1e-6));
+        assertThat(idle.get("money").getValue(), closeTo(0.0, 1e-6));
     }
 
     @Test
@@ -140,11 +139,7 @@ class AcConsumptionServiceTest {
     }
 
     @Test
-    void resumesCumulativeCountersFromDatabaseOnStartupAndAppliesCustomRate() {
-        when(indicationRepositoryV3.findTopByLocationIdAndMeasurementTypeOrderByUtcTimeDesc("AC", "energy"))
-                .thenReturn(Optional.of(IndicationV3.builder().value(12.5).build()));
-        when(indicationRepositoryV3.findTopByLocationIdAndMeasurementTypeOrderByUtcTimeDesc("AC", "money"))
-                .thenReturn(Optional.of(IndicationV3.builder().value(1.79125).build()));
+    void appliesCustomRateAndCustomPowerRating() {
         when(globalSettingRepository.findById(AcConsumptionService.FPL_RATE_SETTING_KEY))
                 .thenReturn(Optional.of(GlobalSetting.builder()
                         .key(AcConsumptionService.FPL_RATE_SETTING_KEY)
@@ -163,8 +158,8 @@ class AcConsumptionServiceTest {
         Map<String, IndicationV3> saved = captureLastSaved();
         double deltaKwh = 1.80 * (10.0 / 60.0); // 0.30 kWh
         assertThat(saved.get("power").getValue(), closeTo(1800.0, 0.01));
-        assertThat(saved.get("energy").getValue(), closeTo(12.5 + deltaKwh, 1e-5));
-        assertThat(saved.get("money").getValue(), closeTo(1.79125 + deltaKwh * 0.1665, 1e-5));
+        assertThat(saved.get("energy").getValue(), closeTo(deltaKwh, 1e-5));
+        assertThat(saved.get("money").getValue(), closeTo(deltaKwh * 0.1665, 1e-5));
     }
 
     @Test

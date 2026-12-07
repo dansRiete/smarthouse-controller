@@ -3,7 +3,6 @@ package com.alexsoft.smarthouse.appliance;
 import com.alexsoft.smarthouse.appliance.internal.ApplianceRepository;
 import com.alexsoft.smarthouse.core.GlobalSetting;
 import com.alexsoft.smarthouse.core.GlobalSettingRepository;
-import com.alexsoft.smarthouse.environment.IndicationRepositoryV3;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
 import lombok.RequiredArgsConstructor;
@@ -58,55 +57,53 @@ public class AcConsumptionService {
     private static final double MAX_INTERVAL_SECONDS = 600.0;
 
     private final ApplianceRepository applianceRepository;
-    private final IndicationRepositoryV3 indicationRepositoryV3;
     private final IndicationServiceV3 indicationServiceV3;
     private final GlobalSettingRepository globalSettingRepository;
 
     // Pure in-memory lock — never held across DB or InfluxDB I/O
     private final Object stateLock = new Object();
 
-    private boolean countersInitialized = false;
-    private double cumulativeEnergyKwh = 0.0;
-    private double cumulativeCostUsd = 0.0;
     private LocalDateTime lastAccountedUtc = null;
+    private double pendingEnergyKwh = 0.0;
+    private double pendingCostUsd = 0.0;
 
     private volatile double cachedRateUsdPerKwh = DEFAULT_FPL_RATE_USD_PER_KWH;
     private volatile LocalDateTime rateCacheExpiryUtc = LocalDateTime.MIN;
 
     /**
-     * Periodic 60-second tick: integrates energy/cost since the previous checkpoint and records
-     * power (W), cumulative energy (kWh), and cumulative money (usd) to indication_v3 (+ InfluxDB).
+     * Periodic 60-second tick: integrates energy/cost consumed since the previous checkpoint and records
+     * instantaneous power (W) plus per-interval energy (kWh) and money (usd) deltas to indication_v3 (+ InfluxDB).
      */
     public void recordTick(LocalDateTime utc) {
         if (utc == null) {
             return;
         }
-        ensureCountersInitialized();
         Appliance ac = applianceRepository.findByIdForRead(AC_CODE).orElse(null);
         Appliance fan = applianceRepository.findByIdForRead(FAN_CODE).orElse(null);
         double rate = getRateUsdPerKwh(utc);
 
-        double energySnapshot;
-        double costSnapshot;
+        double energyDelta;
+        double costDelta;
         synchronized (stateLock) {
             accrueLocked(utc, ac, fan, rate);
-            energySnapshot = cumulativeEnergyKwh;
-            costSnapshot = cumulativeCostUsd;
+            energyDelta = pendingEnergyKwh;
+            costDelta = pendingCostUsd;
+            pendingEnergyKwh = 0.0;
+            pendingCostUsd = 0.0;
         }
 
         double powerWatts = computeInstantPowerWatts(utc, ac, fan);
-        saveIndications(utc, powerWatts, energySnapshot, costSnapshot);
+        saveIndications(utc, powerWatts, energyDelta, costDelta);
     }
 
     /**
      * Called right before AC or FAN changes state so elapsed runtime up to {@code utc}
-     * is accounted under the previous state.
+     * is accounted under the previous state and buffered for flush.
      */
     public void accrueBeforeStateChange(LocalDateTime utc, Appliance ac, Appliance fan) {
         if (utc == null) {
             return;
         }
-        ensureCountersInitialized();
         Appliance resolvedAc = ac != null ? ac : applianceRepository.findByIdForRead(AC_CODE).orElse(null);
         Appliance resolvedFan = fan != null ? fan : applianceRepository.findByIdForRead(FAN_CODE).orElse(null);
         double rate = getRateUsdPerKwh(utc);
@@ -117,62 +114,30 @@ public class AcConsumptionService {
     }
 
     /**
-     * Called right after AC or FAN changes state so the new instantaneous wattage and
-     * current cumulative energy/cost are immediately recorded at the transition timestamp.
+     * Called right after AC or FAN changes state so buffered interval energy/cost and
+     * the new instantaneous wattage are immediately recorded at the transition timestamp.
      */
     public void recordAfterStateChange(LocalDateTime utc, Appliance ac, Appliance fan) {
         if (utc == null) {
             return;
         }
-        ensureCountersInitialized();
         Appliance resolvedAc = ac != null ? ac : applianceRepository.findByIdForRead(AC_CODE).orElse(null);
         Appliance resolvedFan = fan != null ? fan : applianceRepository.findByIdForRead(FAN_CODE).orElse(null);
 
-        double energySnapshot;
-        double costSnapshot;
+        double energyDelta;
+        double costDelta;
         synchronized (stateLock) {
             if (lastAccountedUtc == null || utc.isAfter(lastAccountedUtc)) {
                 lastAccountedUtc = utc;
             }
-            energySnapshot = cumulativeEnergyKwh;
-            costSnapshot = cumulativeCostUsd;
+            energyDelta = pendingEnergyKwh;
+            costDelta = pendingCostUsd;
+            pendingEnergyKwh = 0.0;
+            pendingCostUsd = 0.0;
         }
 
         double powerWatts = computeInstantPowerWatts(utc, resolvedAc, resolvedFan);
-        saveIndications(utc, powerWatts, energySnapshot, costSnapshot);
-    }
-
-    private void ensureCountersInitialized() {
-        synchronized (stateLock) {
-            if (countersInitialized) {
-                return;
-            }
-        }
-        double loadedEnergy = loadLatestCounter("energy");
-        double loadedCost = loadLatestCounter("money");
-        synchronized (stateLock) {
-            if (!countersInitialized) {
-                cumulativeEnergyKwh = loadedEnergy;
-                cumulativeCostUsd = loadedCost;
-                countersInitialized = true;
-                log.info("Initialized AC consumption counters from DB: energy={} kWh, cost=${}",
-                        round6(cumulativeEnergyKwh), round6(cumulativeCostUsd));
-            }
-        }
-    }
-
-    private double loadLatestCounter(String measurementType) {
-        try {
-            return indicationRepositoryV3
-                    .findTopByLocationIdAndMeasurementTypeOrderByUtcTimeDesc(AC_CODE, measurementType)
-                    .map(IndicationV3::getValue)
-                    .filter(v -> v != null && !Double.isNaN(v) && !Double.isInfinite(v) && v >= 0.0)
-                    .orElse(0.0);
-        } catch (Exception e) {
-            log.warn("Failed to load latest {} counter for {}, defaulting to 0.0: {}",
-                    measurementType, AC_CODE, e.getMessage());
-            return 0.0;
-        }
+        saveIndications(utc, powerWatts, energyDelta, costDelta);
     }
 
     private void accrueLocked(LocalDateTime utc, Appliance ac, Appliance fan, double rateUsdPerKwh) {
@@ -194,8 +159,8 @@ public class AcConsumptionService {
 
         double deltaKwh = computeIntervalEnergyKwh(effectiveFrom, utc, ac, fan);
         if (deltaKwh > 0.0) {
-            cumulativeEnergyKwh += deltaKwh;
-            cumulativeCostUsd += deltaKwh * rateUsdPerKwh;
+            pendingEnergyKwh += deltaKwh;
+            pendingCostUsd += deltaKwh * rateUsdPerKwh;
         }
         lastAccountedUtc = utc;
     }
@@ -281,7 +246,7 @@ public class AcConsumptionService {
         return defaultKw;
     }
 
-    private void saveIndications(LocalDateTime utc, double powerWatts, double energyKwh, double costUsd) {
+    private void saveIndications(LocalDateTime utc, double powerWatts, double energyKwhDelta, double costUsdDelta) {
         LocalDateTime local = toLocalDateTime(utc);
         List<IndicationV3> indications = List.of(
                 IndicationV3.builder()
@@ -300,7 +265,7 @@ public class AcConsumptionService {
                         .unit("kWh")
                         .utcTime(utc)
                         .localTime(local)
-                        .value(round6(energyKwh))
+                        .value(round6(energyKwhDelta))
                         .build(),
                 IndicationV3.builder()
                         .publisherId(PUBLISHER_ID)
@@ -309,7 +274,7 @@ public class AcConsumptionService {
                         .unit("usd")
                         .utcTime(utc)
                         .localTime(local)
-                        .value(round6(costUsd))
+                        .value(round6(costUsdDelta))
                         .build()
         );
         indicationServiceV3.saveAll(indications);
