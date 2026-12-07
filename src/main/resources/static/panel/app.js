@@ -80,9 +80,7 @@
     acOnAtLabel: document.getElementById('acOnAtLabel'),
     acHighDelta: document.getElementById('acHighDelta'),
     acHystMid: document.getElementById('acHystMid'),
-    acHystDot: document.getElementById('acHystDot'),
-    acHystChevLeft: document.getElementById('acHystChevLeft'),
-    acHystChevRight: document.getElementById('acHystChevRight'),
+    acHystIndicator: document.getElementById('acHystIndicator'),
     acDownBtn: document.getElementById('acDownBtn'),
     acUpBtn: document.getElementById('acUpBtn'),
     acPowerBtn: document.getElementById('acPowerBtn'),
@@ -106,9 +104,7 @@
     dehOnAtLabel: document.getElementById('dehOnAtLabel'),
     dehHighDelta: document.getElementById('dehHighDelta'),
     dehHystMid: document.getElementById('dehHystMid'),
-    dehHystDot: document.getElementById('dehHystDot'),
-    dehHystChevLeft: document.getElementById('dehHystChevLeft'),
-    dehHystChevRight: document.getElementById('dehHystChevRight'),
+    dehHystIndicator: document.getElementById('dehHystIndicator'),
     roomHumInline: document.getElementById('roomHumInline'),
     dehDownBtn: document.getElementById('dehDownBtn'),
     dehUpBtn: document.getElementById('dehUpBtn'),
@@ -484,7 +480,7 @@
     return h >= 22 || h < 9;
   }
 
-  function updateHystBar(els, lowVal, setVal, highVal, actualVal, activeCls, isOffLocked, lowDeltaText, highDeltaText) {
+  function updateHystBar(els, lowVal, setVal, highVal, actualVal, baseCls, isOffLocked, lowDeltaText, highDeltaText, trendDirection) {
     els.bar.classList.toggle('is-off-locked', isOffLocked);
     const span = (highVal != null && lowVal != null) ? (highVal - lowVal) : 0;
     if (span > 0 && setVal != null) {
@@ -495,39 +491,42 @@
     }
 
     els.lowDelta.classList.add('hidden');
+    els.lowDelta.classList.remove('at-end');
     els.highDelta.classList.add('hidden');
-    els.chevLeft.classList.add('hidden');
-    els.chevRight.classList.add('hidden');
+    els.highDelta.classList.remove('at-end');
 
     if (actualVal == null || span <= 0) {
-      els.dot.className = 'hyst-dot hidden';
+      els.indicator.className = `hyst-indicator ${baseCls} hidden`;
       return;
     }
 
+    const dirCls = trendDirection === 'DOWN' ? 'dir-down' : 'dir-up';
     const eps = 0.001;
-    if (actualVal < lowVal - eps) {
-      els.dot.className = 'hyst-dot hidden';
-      els.chevLeft.classList.remove('hidden');
-      if (lowDeltaText) {
+    if (actualVal <= lowVal + eps) {
+      els.indicator.style.left = '';
+      els.indicator.className = `hyst-indicator ${baseCls} ${dirCls} at-end at-end-left`;
+      if (actualVal < lowVal - eps && lowDeltaText) {
         els.lowDelta.textContent = lowDeltaText;
         els.lowDelta.classList.remove('hidden');
+        els.lowDelta.classList.add('at-end');
       }
       return;
     }
 
-    if (actualVal > highVal + eps) {
-      els.dot.className = 'hyst-dot hidden';
-      els.chevRight.classList.remove('hidden');
-      if (highDeltaText) {
+    if (actualVal >= highVal - eps) {
+      els.indicator.style.left = '';
+      els.indicator.className = `hyst-indicator ${baseCls} ${dirCls} at-end at-end-right`;
+      if (actualVal > highVal + eps && highDeltaText) {
         els.highDelta.textContent = highDeltaText;
         els.highDelta.classList.remove('hidden');
+        els.highDelta.classList.add('at-end');
       }
       return;
     }
 
     const pct = Math.max(0, Math.min(100, ((actualVal - lowVal) / span) * 100));
-    els.dot.style.left = `${pct.toFixed(1)}%`;
-    els.dot.className = `hyst-dot ${activeCls}`;
+    els.indicator.style.left = `${pct.toFixed(1)}%`;
+    els.indicator.className = `hyst-indicator ${baseCls} ${dirCls}`;
   }
 
   function render() {
@@ -584,12 +583,12 @@
       }
       updateHystBar(
         {
-          bar: el.acHystBar, mid: el.acHystMid, dot: el.acHystDot,
-          chevLeft: el.acHystChevLeft, chevRight: el.acHystChevRight,
+          bar: el.acHystBar, mid: el.acHystMid, indicator: el.acHystIndicator,
           lowDelta: el.acLowDelta, highDelta: el.acHighDelta
         },
         acLow, ac.setting, acHigh, ac.actual,
-        'ac-on', isOffLocked, acLowDeltaText, acHighDeltaText
+        'ind-ac', isOffLocked, acLowDeltaText, acHighDeltaText,
+        ac.trendDirection || (isOn ? 'DOWN' : 'UP')
       );
 
       if (isOffLocked) {
@@ -675,12 +674,12 @@
       }
       updateHystBar(
         {
-          bar: el.dehHystBar, mid: el.dehHystMid, dot: el.dehHystDot,
-          chevLeft: el.dehHystChevLeft, chevRight: el.dehHystChevRight,
+          bar: el.dehHystBar, mid: el.dehHystMid, indicator: el.dehHystIndicator,
           lowDelta: el.dehLowDelta, highDelta: el.dehHighDelta
         },
         dehLowAh, deh.setting, dehHighAh, deh.actual,
-        'deh-on', isOffLocked, dehLowDeltaText, dehHighDeltaText
+        'ind-deh', isOffLocked, dehLowDeltaText, dehHighDeltaText,
+        deh.trendDirection || (isOn ? 'DOWN' : 'UP')
       );
 
       if (isOffLocked) {

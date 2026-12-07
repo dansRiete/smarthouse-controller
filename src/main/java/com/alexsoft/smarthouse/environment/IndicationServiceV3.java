@@ -4,9 +4,14 @@ import com.alexsoft.smarthouse.environment.internal.InfluxRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayDeque;
+import java.util.Comparator;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -15,6 +20,10 @@ import java.util.concurrent.ConcurrentMap;
 public class IndicationServiceV3 {
 
     public static final double CO2_BREEZE_THRESHOLD_PPM = 600.0;
+    private static final String TREND_LOCATION_AVERAGE = "AVERAGE";
+
+    private record TrendSample(LocalDateTime utcTime, double value) {
+    }
 
     private final IndicationRepositoryV3 indicationRepositoryV3;
     private final Optional<InfluxRepository> influxRepository;
@@ -22,6 +31,9 @@ public class IndicationServiceV3 {
     private final ConcurrentMap<String, LocalDateTime> missUntilCache = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, LocalDateTime> lastVentilatedCache = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, LocalDateTime> lastVentilatedMissUntilCache = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, Deque<TrendSample>> trendHistoryCache = new ConcurrentHashMap<>();
+    private final Set<String> seededTrendKeys = ConcurrentHashMap.newKeySet();
+    private final ConcurrentMap<String, String> lastTrendDirectionCache = new ConcurrentHashMap<>();
 
     public IndicationV3 save(IndicationV3 indication) {
         cacheLatest(indication);
@@ -99,6 +111,122 @@ public class IndicationServiceV3 {
                 && indication.getValue() < CO2_BREEZE_THRESHOLD_PPM
                 && indication.getUtcTime() != null) {
             cacheLastVentilated(indication.getLocationId(), indication.getUtcTime());
+        }
+        if (TREND_LOCATION_AVERAGE.equals(indication.getLocationId())
+                && ("temp".equals(indication.getMeasurementType()) || "ah".equals(indication.getMeasurementType()))
+                && indication.getValue() != null
+                && indication.getUtcTime() != null) {
+            recordTrendSample(key, indication.getUtcTime(), indication.getValue());
+        }
+    }
+
+    public Optional<Double> findTrendDelta(String locationId, String measurementType, int windowSeconds, LocalDateTime nowUtc) {
+        if (locationId == null || measurementType == null || nowUtc == null || windowSeconds <= 0) {
+            return Optional.empty();
+        }
+        String key = cacheKey(locationId, measurementType);
+        Deque<TrendSample> deque = trendHistoryCache.computeIfAbsent(key, k -> new ArrayDeque<>());
+        if (seededTrendKeys.add(key)) {
+            seedTrendHistory(key, locationId, measurementType, windowSeconds, nowUtc, deque);
+        }
+
+        synchronized (deque) {
+            LocalDateTime pruneCutoff = nowUtc.minusSeconds(Math.max(180L, windowSeconds * 3L));
+            while (!deque.isEmpty() && deque.peekFirst().utcTime().isBefore(pruneCutoff)) {
+                deque.pollFirst();
+            }
+            if (deque.size() < 2) {
+                return Optional.empty();
+            }
+            TrendSample latest = deque.peekLast();
+            if (latest == null || latest.utcTime().isBefore(nowUtc.minusMinutes(5))) {
+                return Optional.empty();
+            }
+            LocalDateTime targetPast = latest.utcTime().minusSeconds(windowSeconds);
+            long minSpanSeconds = Math.max(15L, windowSeconds / 3L);
+            TrendSample baseline = null;
+            long bestDiffMs = Long.MAX_VALUE;
+            for (TrendSample sample : deque) {
+                long spanSec = Duration.between(sample.utcTime(), latest.utcTime()).getSeconds();
+                if (spanSec < minSpanSeconds) {
+                    continue;
+                }
+                long diffMs = Math.abs(Duration.between(sample.utcTime(), targetPast).toMillis());
+                if (diffMs < bestDiffMs) {
+                    bestDiffMs = diffMs;
+                    baseline = sample;
+                }
+            }
+            if (baseline == null) {
+                return Optional.empty();
+            }
+            return Optional.of(latest.value() - baseline.value());
+        }
+    }
+
+    public String resolveTrendDirection(String locationId, String measurementType, int windowSeconds,
+                                        double deadband, LocalDateTime nowUtc) {
+        if (locationId == null || measurementType == null) {
+            return null;
+        }
+        String key = cacheKey(locationId, measurementType);
+        Optional<Double> deltaOpt = findTrendDelta(locationId, measurementType, windowSeconds, nowUtc);
+        if (deltaOpt.isPresent()) {
+            double delta = deltaOpt.get();
+            if (delta > deadband) {
+                lastTrendDirectionCache.put(key, "UP");
+                return "UP";
+            }
+            if (delta < -deadband) {
+                lastTrendDirectionCache.put(key, "DOWN");
+                return "DOWN";
+            }
+        }
+        return lastTrendDirectionCache.get(key);
+    }
+
+    private void seedTrendHistory(String key, String locationId, String measurementType,
+                                  int windowSeconds, LocalDateTime nowUtc, Deque<TrendSample> deque) {
+        try {
+            LocalDateTime lookback = nowUtc.minusSeconds(Math.max(180L, windowSeconds * 3L));
+            List<IndicationV3> rows = indicationRepositoryV3
+                    .findByLocationIdInAndUtcTimeIsAfterAndMeasurementType(List.of(locationId), lookback, measurementType);
+            if (rows == null || rows.isEmpty()) {
+                return;
+            }
+            List<TrendSample> sorted = rows.stream()
+                    .filter(r -> r.getUtcTime() != null && r.getValue() != null)
+                    .sorted(Comparator.comparing(IndicationV3::getUtcTime))
+                    .map(r -> new TrendSample(r.getUtcTime(), r.getValue()))
+                    .toList();
+            synchronized (deque) {
+                LocalDateTime existingEarliest = deque.isEmpty() ? null : deque.peekFirst().utcTime();
+                Deque<TrendSample> merged = new ArrayDeque<>(sorted.size() + deque.size());
+                for (TrendSample s : sorted) {
+                    if (existingEarliest == null || s.utcTime().isBefore(existingEarliest)) {
+                        merged.addLast(s);
+                    }
+                }
+                merged.addAll(deque);
+                deque.clear();
+                deque.addAll(merged);
+            }
+        } catch (Exception ignored) {
+            // Fall back to live in-memory samples if DB seed fails
+        }
+    }
+
+    private void recordTrendSample(String key, LocalDateTime utcTime, double value) {
+        Deque<TrendSample> deque = trendHistoryCache.computeIfAbsent(key, k -> new ArrayDeque<>());
+        synchronized (deque) {
+            if (!deque.isEmpty() && utcTime.isBefore(deque.peekLast().utcTime())) {
+                return;
+            }
+            deque.addLast(new TrendSample(utcTime, value));
+            LocalDateTime cutoff = utcTime.minusMinutes(3);
+            while (!deque.isEmpty() && deque.peekFirst().utcTime().isBefore(cutoff)) {
+                deque.pollFirst();
+            }
         }
     }
 

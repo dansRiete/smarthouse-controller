@@ -510,52 +510,52 @@ html, body {
   background: rgba(255, 255, 255, 0.50);
 }
 
-.hyst-dot {
+.hyst-indicator {
   position: absolute;
   top: 50%;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
+  width: 13px;
+  height: 15px;
   transform: translate(-50%, -50%);
-  transition: left 0.5s ease, background-color 0.3s ease;
-}
-
-.hyst-dot.ac-on {
-  background: rgba(56, 189, 248, 0.72);
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
-}
-
-.hyst-dot.deh-on {
-  background: rgba(74, 222, 128, 0.78);
-  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.18);
-}
-
-.hyst-dot.idle {
-  background: rgba(148, 163, 184, 0.70);
-  box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.14);
-}
-
-.hyst-chev {
-  position: absolute;
-  top: 50%;
-  width: 12px;
-  height: 14px;
-  transform: translateY(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: left 0.5s ease, color 0.3s ease;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.85));
 }
 
-.hyst-chev-left { left: -1px; }
-.hyst-chev-right { right: -1px; }
-
-.hyst-chev svg {
-  width: 12px;
-  height: 14px;
+.hyst-indicator svg {
+  width: 13px;
+  height: 15px;
+  transition: transform 0.25s ease;
 }
 
-.chev-ac { color: rgba(56, 189, 248, 0.85); }
-.chev-deh { color: rgba(74, 222, 128, 0.88); }
+.hyst-indicator.dir-down svg {
+  transform: scaleX(-1);
+}
+
+.hyst-indicator.ind-ac {
+  color: rgba(56, 189, 248, 0.94);
+}
+
+.hyst-indicator.ind-deh {
+  color: rgba(74, 222, 128, 0.95);
+}
+
+.hyst-indicator.at-end {
+  color: #fbbf24;
+  filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.45));
+}
+
+.hyst-indicator.at-end-left {
+  left: -1px !important;
+  transform: translate(0, -50%);
+}
+
+.hyst-indicator.at-end-right {
+  left: auto !important;
+  right: -1px;
+  transform: translate(0, -50%);
+}
 
 .hyst-delta {
   font-size: 0.68rem;
@@ -573,6 +573,11 @@ html, body {
 .delta-deh {
   color: rgba(74, 222, 128, 0.94);
   background: rgba(74, 222, 128, 0.14);
+}
+
+.hyst-delta.at-end {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.18);
 }
 
 /* Touch Steppers & Power Buttons */
