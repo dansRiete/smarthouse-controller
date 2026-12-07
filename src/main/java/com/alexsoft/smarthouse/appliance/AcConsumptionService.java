@@ -82,8 +82,8 @@ public class AcConsumptionService {
             return;
         }
         ensureCountersInitialized();
-        Appliance ac = applianceRepository.findById(AC_CODE).orElse(null);
-        Appliance fan = applianceRepository.findById(FAN_CODE).orElse(null);
+        Appliance ac = applianceRepository.findByIdForRead(AC_CODE).orElse(null);
+        Appliance fan = applianceRepository.findByIdForRead(FAN_CODE).orElse(null);
         double rate = getRateUsdPerKwh(utc);
 
         double energySnapshot;
@@ -107,8 +107,8 @@ public class AcConsumptionService {
             return;
         }
         ensureCountersInitialized();
-        Appliance resolvedAc = ac != null ? ac : applianceRepository.findById(AC_CODE).orElse(null);
-        Appliance resolvedFan = fan != null ? fan : applianceRepository.findById(FAN_CODE).orElse(null);
+        Appliance resolvedAc = ac != null ? ac : applianceRepository.findByIdForRead(AC_CODE).orElse(null);
+        Appliance resolvedFan = fan != null ? fan : applianceRepository.findByIdForRead(FAN_CODE).orElse(null);
         double rate = getRateUsdPerKwh(utc);
 
         synchronized (stateLock) {
@@ -125,8 +125,8 @@ public class AcConsumptionService {
             return;
         }
         ensureCountersInitialized();
-        Appliance resolvedAc = ac != null ? ac : applianceRepository.findById(AC_CODE).orElse(null);
-        Appliance resolvedFan = fan != null ? fan : applianceRepository.findById(FAN_CODE).orElse(null);
+        Appliance resolvedAc = ac != null ? ac : applianceRepository.findByIdForRead(AC_CODE).orElse(null);
+        Appliance resolvedFan = fan != null ? fan : applianceRepository.findByIdForRead(FAN_CODE).orElse(null);
 
         double energySnapshot;
         double costSnapshot;

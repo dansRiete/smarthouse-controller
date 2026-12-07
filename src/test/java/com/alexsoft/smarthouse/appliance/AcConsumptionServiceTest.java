@@ -84,8 +84,8 @@ class AcConsumptionServiceTest {
     void coolingCycleAndCompressorOffDelayTailAccrueExactKwhAndUsd() {
         Appliance ac = appliance("AC", ON, 1.55, T0.minusMinutes(5));
         Appliance fan = appliance("FAN", OFF, 0.20, T0.minusHours(1));
-        when(applianceRepository.findById("AC")).thenReturn(Optional.of(ac));
-        when(applianceRepository.findById("FAN")).thenReturn(Optional.of(fan));
+        when(applianceRepository.findByIdForRead("AC")).thenReturn(Optional.of(ac));
+        when(applianceRepository.findByIdForRead("FAN")).thenReturn(Optional.of(fan));
 
         // First tick initializes baseline at T0 (no bogus elapsed runtime)
         service.recordTick(T0);
@@ -125,8 +125,8 @@ class AcConsumptionServiceTest {
     void fanOnlyRunUsesFanPowerRatingWhenAcIsIdle() {
         Appliance ac = appliance("AC", OFF, 1.55, T0.minusHours(1));
         Appliance fan = appliance("FAN", ON, 0.20, T0.minusMinutes(1));
-        when(applianceRepository.findById("AC")).thenReturn(Optional.of(ac));
-        when(applianceRepository.findById("FAN")).thenReturn(Optional.of(fan));
+        when(applianceRepository.findByIdForRead("AC")).thenReturn(Optional.of(ac));
+        when(applianceRepository.findByIdForRead("FAN")).thenReturn(Optional.of(fan));
 
         service.recordTick(T0);
         reset(indicationServiceV3);
@@ -153,8 +153,8 @@ class AcConsumptionServiceTest {
 
         Appliance ac = appliance("AC", ON, 1.80, T0.minusMinutes(1));
         Appliance fan = appliance("FAN", OFF, 0.20, T0.minusHours(1));
-        when(applianceRepository.findById("AC")).thenReturn(Optional.of(ac));
-        when(applianceRepository.findById("FAN")).thenReturn(Optional.of(fan));
+        when(applianceRepository.findByIdForRead("AC")).thenReturn(Optional.of(ac));
+        when(applianceRepository.findByIdForRead("FAN")).thenReturn(Optional.of(fan));
 
         service.recordTick(T0);
         reset(indicationServiceV3);
@@ -173,8 +173,8 @@ class AcConsumptionServiceTest {
                 .thenReturn(Optional.empty());
         Appliance ac = appliance("AC", ON, null, T0.minusMinutes(1));
         Appliance fan = appliance("FAN", OFF, null, T0.minusHours(1));
-        when(applianceRepository.findById("AC")).thenReturn(Optional.of(ac));
-        when(applianceRepository.findById("FAN")).thenReturn(Optional.of(fan));
+        when(applianceRepository.findByIdForRead("AC")).thenReturn(Optional.of(ac));
+        when(applianceRepository.findByIdForRead("FAN")).thenReturn(Optional.of(fan));
 
         service.recordTick(T0);
         reset(indicationServiceV3);
