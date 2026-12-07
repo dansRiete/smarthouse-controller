@@ -30,10 +30,19 @@ public class ApplianceFacade {
     private final MessageSenderService messageSenderService;
     private final EventRepository eventRepository;
     private final IndicationServiceV3 indicationServiceV3;
+    private final AcConsumptionService acConsumptionService;
 
     public void toggle(Appliance appliance, ApplianceState newState, LocalDateTime utc, String requester, boolean sendMqtt) {
         boolean switched = false;
+        boolean trackConsumption = acConsumptionService != null
+                && ("AC".equals(appliance.getCode()) || "FAN".equals(appliance.getCode()));
         if (newState != appliance.getState()) {
+            if (trackConsumption) {
+                acConsumptionService.accrueBeforeStateChange(
+                        utc,
+                        "AC".equals(appliance.getCode()) ? appliance : null,
+                        "FAN".equals(appliance.getCode()) ? appliance : null);
+            }
             appliance.setState(newState, utc);
             switched = true;
         }
@@ -50,6 +59,12 @@ public class ApplianceFacade {
             eventRepository.save(Event.builder().utcTime(utc).type("switch").device(appliance.getCode()).mqttTopic(mqttTopic)
                     .data(Map.of("state", newState.name(), "source", requester)).build());
             applianceRepository.save(appliance);
+            if (trackConsumption) {
+                acConsumptionService.recordAfterStateChange(
+                        utc,
+                        "AC".equals(appliance.getCode()) ? appliance : null,
+                        "FAN".equals(appliance.getCode()) ? appliance : null);
+            }
         }
         if (sendMqtt) {
             sendState(appliance);

@@ -1,5 +1,6 @@
 package com.alexsoft.smarthouse.watchdog.internal;
 import com.alexsoft.smarthouse.mqtt.MessageSenderService;
+import com.alexsoft.smarthouse.appliance.AcConsumptionService;
 import com.alexsoft.smarthouse.appliance.ApplianceFacade;
 import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
@@ -44,6 +45,7 @@ public class ScheduledService {
 
     private final ApplianceService applianceService;
     private final ApplianceFacade applianceFacade;
+    private final AcConsumptionService acConsumptionService;
     private final BalconyDoorClimateService balconyDoorClimateService;
     private final IndicationRepositoryV3 indicationRepositoryV3;
     private final IndicationServiceV3 indicationServiceV3;
@@ -103,6 +105,13 @@ public class ScheduledService {
                     "Please empty the bucket",
                     "gentle");
             lastDehFcmAlertUtc = utc;
+        }
+    }
+
+    @Scheduled(cron = "0 * * * * *")
+    public void recordAcConsumption() {
+        if (acConsumptionService != null) {
+            acConsumptionService.recordTick(getUtc());
         }
     }
 
