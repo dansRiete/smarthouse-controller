@@ -649,8 +649,7 @@ public class BalconyDoorClimateService {
         if (deh == null || deh.getSetting() == null) {
             return null;
         }
-        double hystOff = deh.getHysteresisOff() != null ? deh.getHysteresisOff() : 0.0;
-        return deh.getSetting() - hystOff;
+        return deh.getSetting();
     }
 
     private Double resolveCurrentAh(Appliance deh, LocalDateTime utc) {

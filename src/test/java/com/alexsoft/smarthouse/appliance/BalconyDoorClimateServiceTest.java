@@ -110,7 +110,7 @@ class BalconyDoorClimateServiceTest {
         assertThat(deh.getState(), is(OFF));
         assertThat(deh.isLocked(), is(true));
 
-        // Close door at T0 + 180s (AH still high at 11.2 > 9.5)
+        // Close door at T0 + 180s (AH still high at 11.2 > 10.0)
         service.onDoorContactChanged(false, T0.plusSeconds(180));
         // Still inside 10s close debounce
         service.evaluate(T0.plusSeconds(185));
@@ -120,14 +120,14 @@ class BalconyDoorClimateServiceTest {
         service.evaluate(T0.plusSeconds(190));
         assertThat(service.getStatus(T0.plusSeconds(190)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
         assertThat(service.getStatus(T0.plusSeconds(190)).recoveryStartAh(), is(11.2));
-        assertThat(service.getStatus(T0.plusSeconds(190)).recoveryTargetAh(), is(9.5));
+        assertThat(service.getStatus(T0.plusSeconds(190)).recoveryTargetAh(), is(10.0));
         assertThat(ac.getState(), is(ON));
         assertThat(ac.isLocked(), is(true));
         assertThat(deh.getState(), is(OFF));
         assertThat(deh.isLocked(), is(true));
 
-        // Humidity drops to 9.8 (still > 9.5), temp drops below AC normal off threshold (23.3 < 23.5) -> AC stays ON!
-        deh.setActual(9.8);
+        // Humidity drops to 10.2 (still > 10.0), temp drops below AC normal off threshold (23.3 < 23.5) -> AC stays ON!
+        deh.setActual(10.2);
         ac.setActual(23.3);
         service.evaluate(T0.plusMinutes(12));
         assertThat(service.getStatus(T0.plusMinutes(12)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
@@ -135,8 +135,8 @@ class BalconyDoorClimateServiceTest {
         assertThat(ac.getState(), is(ON));
         assertThat(deh.isLocked(), is(true));
 
-        // Humidity reaches 9.5 -> recovery completes, AC turns OFF (since temp 23.3 < 23.5), both unlocked!
-        deh.setActual(9.5);
+        // Humidity reaches 10.0 (DEH target setting, not 9.5 off threshold) -> recovery completes!
+        deh.setActual(10.0);
         service.evaluate(T0.plusMinutes(15));
         assertThat(service.getStatus(T0.plusMinutes(15)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
         assertThat(service.getStatus(T0.plusMinutes(15)).recoveryStartAh(), is(nullValue()));
@@ -178,8 +178,8 @@ class BalconyDoorClimateServiceTest {
         assertThat(ac.getState(), is(ON));
         assertThat(deh.isLocked(), is(true));
 
-        // Once AH reaches 9.5 -> finishes and turns AC off
-        deh.setActual(9.5);
+        // Once AH reaches 10.0 -> finishes and turns AC off
+        deh.setActual(10.0);
         service.evaluate(T0.plusMinutes(25));
         assertThat(service.getStatus(T0.plusMinutes(25)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
         assertThat(ac.getState(), is(OFF));
@@ -250,8 +250,8 @@ class BalconyDoorClimateServiceTest {
         assertThat(deh.getState(), is(OFF));
         assertThat(deh.isLocked(), is(true));
 
-        // Humidity drops to 9.5 after old AC timed lock has passed -> both unlock cleanly
-        deh.setActual(9.5);
+        // Humidity drops to 10.0 after old AC timed lock has passed -> both unlock cleanly
+        deh.setActual(10.0);
         ac.setActual(23.0);
         service.evaluate(T0.plusMinutes(35));
         assertThat(service.getStatus(T0.plusMinutes(35)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
