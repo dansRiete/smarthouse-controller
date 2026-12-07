@@ -92,12 +92,12 @@ public class PanelController {
     private BalconyDoorView buildBalconyDoorView(LocalDateTime utc) {
         if (balconyDoorClimateService == null) {
             return new BalconyDoorView(null, BalconyDoorClimateService.Mode.NORMAL.name(), null, null, null,
-                    BalconyDoorClimateService.OPEN_GRACE_SECONDS);
+                    BalconyDoorClimateService.OPEN_GRACE_SECONDS, false, false);
         }
         BalconyDoorClimateService.StatusSnapshot snap = balconyDoorClimateService.getStatus(utc);
         if (snap == null) {
             return new BalconyDoorView(null, BalconyDoorClimateService.Mode.NORMAL.name(), null, null, null,
-                    BalconyDoorClimateService.OPEN_GRACE_SECONDS);
+                    BalconyDoorClimateService.OPEN_GRACE_SECONDS, false, false);
         }
         return new BalconyDoorView(
                 snap.open(),
@@ -105,7 +105,9 @@ public class PanelController {
                 snap.recoveryStartAh(),
                 snap.recoveryTargetAh(),
                 snap.openSeconds(),
-                snap.graceSeconds()
+                snap.graceSeconds(),
+                snap.acLockedByDoor(),
+                snap.dehLockedByDoor()
         );
     }
 
@@ -284,7 +286,9 @@ public class PanelController {
             Double recoveryStartAh,
             Double recoveryTargetAh,
             Long openSeconds,
-            long graceSeconds
+            long graceSeconds,
+            boolean acLockedByDoor,
+            boolean dehLockedByDoor
     ) {
     }
 

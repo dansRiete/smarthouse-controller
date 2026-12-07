@@ -58,7 +58,9 @@ public class BalconyDoorClimateService {
             Double recoveryStartAh,
             Double recoveryTargetAh,
             Long openSeconds,
-            long graceSeconds
+            long graceSeconds,
+            boolean acLockedByDoor,
+            boolean dehLockedByDoor
     ) {
     }
 
@@ -311,7 +313,8 @@ public class BalconyDoorClimateService {
             Long openSecs = (Boolean.TRUE.equals(doorOpen) && openSinceUtc != null && !utc.isBefore(openSinceUtc))
                     ? Duration.between(openSinceUtc, utc).getSeconds()
                     : null;
-            return new StatusSnapshot(doorOpen, mode, recoveryStartAh, recoveryTargetAh, openSecs, OPEN_GRACE_SECONDS);
+            return new StatusSnapshot(doorOpen, mode, recoveryStartAh, recoveryTargetAh, openSecs, OPEN_GRACE_SECONDS,
+                    acLockedByDoor, dehLockedByDoor);
         }
     }
 

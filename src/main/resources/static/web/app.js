@@ -311,13 +311,21 @@
     }
   }
 
-  function isApplianceOffLocked(app) {
-    return Boolean(app && app.state !== 'ON' && app.locked && !app.lockedUntilUtc);
+  function isLockedByDoor(code) {
+    const door = state.data && state.data.balconyDoor;
+    if (!door) return false;
+    if (code === 'AC') return Boolean(door.acLockedByDoor);
+    if (code === 'DEH') return Boolean(door.dehLockedByDoor);
+    return false;
+  }
+
+  function isApplianceOffLocked(app, code) {
+    return Boolean(app && app.state !== 'ON' && app.locked && !app.lockedUntilUtc && !isLockedByDoor(code));
   }
 
   async function toggleOffAndLockIndefinitely(code) {
     const app = state.data && state.data.appliances && state.data.appliances[code];
-    if (isApplianceOffLocked(app)) {
+    if (isApplianceOffLocked(app, code)) {
       try {
         await patchApplianceRaw(code, { locked: false, lockedUntil: 'null' });
         await fetchState();
@@ -341,7 +349,7 @@
     const ac = state.data && state.data.appliances && state.data.appliances.AC;
     if (!ac || ac.setting == null) return;
 
-    const shouldUnlock = state.pendingAcUnlock || isApplianceOffLocked(ac);
+    const shouldUnlock = state.pendingAcUnlock || isApplianceOffLocked(ac, 'AC');
 
     if (state.useFahrenheit) {
       const baseC = state.pendingAcSettingC != null ? state.pendingAcSettingC : ac.setting;
@@ -386,7 +394,7 @@
     const deh = state.data && state.data.appliances && state.data.appliances.DEH;
     if (!deh || deh.setting == null) return;
 
-    const shouldUnlock = state.pendingDehUnlock || isApplianceOffLocked(deh);
+    const shouldUnlock = state.pendingDehUnlock || isApplianceOffLocked(deh, 'DEH');
     const refTempC = resolveDehRefTempC();
     const baseAh = state.pendingDehSettingAh != null ? state.pendingDehSettingAh : deh.setting;
     const currentRh = Math.round(ahToRh(baseAh, refTempC));
@@ -518,7 +526,7 @@
     const ac = d.appliances && d.appliances.AC;
     if (ac) {
       const isOn = ac.state === 'ON';
-      const isOffLocked = isApplianceOffLocked(ac);
+      const isOffLocked = isApplianceOffLocked(ac, 'AC');
       el.acCard.classList.toggle('state-on', isOn);
       el.acActualValue.textContent = formatTemp(ac.actual, 1);
       el.acActualUnit.textContent = tempUnit();
@@ -602,7 +610,7 @@
       el.dehBucketAlert.classList.toggle('hidden', !d.dehBucketFullSuspected);
       el.dehQuietPill.classList.toggle('hidden', !isServerQuietHours(d.serverTimeLocal));
 
-      const isOffLocked = isApplianceOffLocked(deh);
+      const isOffLocked = isApplianceOffLocked(deh, 'DEH');
       const rhHero = deh.actualRh != null ? Math.round(deh.actualRh) : null;
       const setRh = deh.setting != null ? Math.round(ahToRh(deh.setting, refTempC)) : null;
       const dehLowAh = deh.setting != null ? deh.setting - (deh.hysteresisOff ?? 0.5) : null;
