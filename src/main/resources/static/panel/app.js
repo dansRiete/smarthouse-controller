@@ -1276,7 +1276,8 @@
     const h = Math.max(360, Math.min(window.innerHeight - 48, parseInt(urlParams.get('h') || '465', 10) || 465));
     const brightness = Math.max(0.15, Math.min(1.0, parseFloat(urlParams.get('brightness') || '0.72') || 0.72));
     const speed = Math.max(0.5, Math.min(60, parseFloat(urlParams.get('speed') || '1.5') || 1.5));
-    const mode = (urlParams.get('mode') || 'drift').toLowerCase();
+    const mode = (urlParams.get('mode') || 'jump').toLowerCase();
+    const jumpSeconds = Math.max(15, Math.min(600, parseInt(urlParams.get('jumpSeconds') || '120', 10) || 120));
 
     el.panelRoot.style.setProperty('--embed-w', `${w}px`);
     el.panelRoot.style.setProperty('--embed-h', `${h}px`);
@@ -1299,15 +1300,32 @@
     place();
 
     if (mode === 'jump') {
+      const pickNextSpot = () => {
+        const spanX = Math.max(0, maxX() - pad);
+        const spanY = Math.max(0, maxY() - pad);
+        let bestX = pad + Math.random() * spanX;
+        let bestY = pad + Math.random() * spanY;
+        let bestDist = Math.hypot(bestX - x, bestY - y);
+        for (let i = 0; i < 6; i++) {
+          const cx = pad + Math.random() * spanX;
+          const cy = pad + Math.random() * spanY;
+          const d = Math.hypot(cx - x, cy - y);
+          if (d > bestDist) {
+            bestX = cx;
+            bestY = cy;
+            bestDist = d;
+          }
+        }
+        return [bestX, bestY];
+      };
       setInterval(() => {
         el.panelRoot.style.opacity = '0';
         setTimeout(() => {
-          x = pad + Math.random() * Math.max(0, maxX() - pad);
-          y = pad + Math.random() * Math.max(0, maxY() - pad);
+          [x, y] = pickNextSpot();
           place();
           el.panelRoot.style.opacity = '1';
         }, 520);
-      }, 180000);
+      }, jumpSeconds * 1000);
       return;
     }
 
