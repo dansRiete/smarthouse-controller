@@ -197,8 +197,14 @@
     });
     const who = roomLabel ? `${roomLabel} · ` : '';
 
+    if (diffMinutes < 1) {
+      return { text: 'Now', fresh: true, old: false, tooltip: `Last <600 ppm: ${who}${localTime}` };
+    }
+    if (diffMinutes === 1) {
+      return { text: '1 minute ago', fresh: true, old: false, tooltip: `Last <600 ppm: ${who}${localTime}` };
+    }
     if (diffMinutes < 60) {
-      return { text: 'Less than 1 hour', fresh: true, old: false, tooltip: `Last <600 ppm: ${who}${localTime}` };
+      return { text: `${diffMinutes} minutes ago`, fresh: true, old: false, tooltip: `Last <600 ppm: ${who}${localTime}` };
     }
     const hours = Math.floor(diffMinutes / 60);
     if (hours === 1) {
@@ -838,7 +844,7 @@
     let age;
     if (freshRooms.length > 0) {
       const labels = freshRooms.map(r => r.label).join(', ');
-      age = { text: 'Less than 1 hour', fresh: true, old: false, tooltip: `Currently <600 ppm (${labels})` };
+      age = { text: 'Now', fresh: true, old: false, tooltip: `Currently <600 ppm (${labels})` };
     } else {
       let bestMs = null;
       let bestUtc = null;
