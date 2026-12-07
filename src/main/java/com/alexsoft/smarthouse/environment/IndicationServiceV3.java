@@ -143,7 +143,7 @@ public class IndicationServiceV3 {
                 return Optional.empty();
             }
             LocalDateTime targetPast = latest.utcTime().minusSeconds(windowSeconds);
-            long minSpanSeconds = Math.max(15L, windowSeconds / 3L);
+            long minSpanSeconds = Math.max(5L, windowSeconds / 3L);
             TrendSample baseline = null;
             long bestDiffMs = Long.MAX_VALUE;
             for (TrendSample sample : deque) {
@@ -152,7 +152,7 @@ public class IndicationServiceV3 {
                     continue;
                 }
                 long diffMs = Math.abs(Duration.between(sample.utcTime(), targetPast).toMillis());
-                if (diffMs < bestDiffMs) {
+                if (diffMs <= bestDiffMs) {
                     bestDiffMs = diffMs;
                     baseline = sample;
                 }

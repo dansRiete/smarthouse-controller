@@ -79,6 +79,16 @@ class IndicationServiceV3TrendTest {
     }
 
     @Test
+    void flipsQuicklyWithinFifteenSecondWindowOnTenSecondSamples() {
+        saveAvg("temp", 24.00, T0);
+        saveAvg("temp", 23.98, T0.plusSeconds(10));
+        assertThat(service.resolveTrendDirection("AVERAGE", "temp", 15, 0.0015, T0.plusSeconds(10)), is("DOWN"));
+
+        saveAvg("temp", 23.99, T0.plusSeconds(20));
+        assertThat(service.resolveTrendDirection("AVERAGE", "temp", 15, 0.0015, T0.plusSeconds(20)), is("UP"));
+    }
+
+    @Test
     void returnsNullDirectionWhenNoHistoryAvailable() {
         assertThat(service.resolveTrendDirection("AVERAGE", "temp", 60, 0.005, T0), is(nullValue()));
     }

@@ -39,9 +39,9 @@ public class PanelController {
     private static final long VENTILATED_LOOKBACK_DAYS = 14;
     private static final double DEH_OPERATING_POWER_WATTS = 50.0;
     private static final long DEH_ANOMALY_DELAY_MINUTES = 5;
-    private static final int TREND_WINDOW_SECONDS = 60;
-    private static final double TEMP_TREND_DEADBAND_C = 0.005;
-    private static final double AH_TREND_DEADBAND = 0.008;
+    private static final int TREND_WINDOW_SECONDS = 15;
+    private static final double TEMP_TREND_DEADBAND_C = 0.0015;
+    private static final double AH_TREND_DEADBAND = 0.0025;
 
     private final ApplianceService applianceService;
     private final IndicationServiceV3 indicationServiceV3;
