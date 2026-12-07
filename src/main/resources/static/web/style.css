@@ -465,8 +465,10 @@ html, body {
   height: 14px;
 }
 
-.chev-ac { color: rgba(56, 189, 248, 0.85); }
-.chev-deh { color: rgba(74, 222, 128, 0.88); }
+.chev-ac,
+.chev-deh {
+  color: rgba(248, 113, 113, 0.92);
+}
 
 .hyst-delta {
   font-size: 0.72rem;
@@ -476,14 +478,10 @@ html, body {
   white-space: nowrap;
 }
 
-.delta-ac {
-  color: rgba(56, 189, 248, 0.90);
-  background: rgba(56, 189, 248, 0.12);
-}
-
+.delta-ac,
 .delta-deh {
-  color: rgba(74, 222, 128, 0.94);
-  background: rgba(74, 222, 128, 0.14);
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.16);
 }
 
 /* Controls & Buttons (Uniform 50px height across AC and Humidity) */
