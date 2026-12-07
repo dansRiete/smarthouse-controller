@@ -1275,7 +1275,7 @@
     const w = Math.max(760, Math.min(window.innerWidth - 48, parseInt(urlParams.get('w') || '1020', 10) || 1020));
     const h = Math.max(360, Math.min(window.innerHeight - 48, parseInt(urlParams.get('h') || '465', 10) || 465));
     const brightness = Math.max(0.15, Math.min(1.0, parseFloat(urlParams.get('brightness') || '0.72') || 0.72));
-    const speed = Math.max(4, Math.min(60, parseFloat(urlParams.get('speed') || '14') || 14));
+    const speed = Math.max(0.5, Math.min(60, parseFloat(urlParams.get('speed') || '1.5') || 1.5));
     const mode = (urlParams.get('mode') || 'drift').toLowerCase();
 
     el.panelRoot.style.setProperty('--embed-w', `${w}px`);
@@ -1294,7 +1294,7 @@
     let vy = Math.sin(rad) * speed;
 
     const place = () => {
-      el.panelRoot.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+      el.panelRoot.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
     };
     place();
 
@@ -1328,11 +1328,11 @@
       else if (y >= my) { y = my; vy = -Math.abs(vy); bounced = true; }
 
       if (bounced) {
-        const angle = Math.atan2(vy, vx) + ((Math.random() * 12 - 6) * Math.PI) / 180;
+        const angle = Math.atan2(vy, vx) + ((Math.random() * 30 - 15) * Math.PI) / 180;
         let nvx = Math.cos(angle) * speed;
         let nvy = Math.sin(angle) * speed;
-        if (Math.abs(nvx) < speed * 0.25) nvx = Math.sign(nvx || 1) * speed * 0.35;
-        if (Math.abs(nvy) < speed * 0.25) nvy = Math.sign(nvy || 1) * speed * 0.35;
+        if (Math.abs(nvx) < speed * 0.30) nvx = Math.sign(nvx || 1) * speed * 0.35;
+        if (Math.abs(nvy) < speed * 0.30) nvy = Math.sign(nvy || 1) * speed * 0.35;
         const norm = Math.hypot(nvx, nvy);
         vx = (nvx / norm) * speed;
         vy = (nvy / norm) * speed;
