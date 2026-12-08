@@ -112,8 +112,7 @@ public class IndicationServiceV3 {
                 && indication.getUtcTime() != null) {
             cacheLastVentilated(indication.getLocationId(), indication.getUtcTime());
         }
-        if (TREND_LOCATION_AVERAGE.equals(indication.getLocationId())
-                && ("temp".equals(indication.getMeasurementType()) || "ah".equals(indication.getMeasurementType()))
+        if (("temp".equals(indication.getMeasurementType()) || "ah".equals(indication.getMeasurementType()))
                 && indication.getValue() != null
                 && indication.getUtcTime() != null) {
             recordTrendSample(key, indication.getUtcTime(), indication.getValue());
@@ -162,6 +161,44 @@ public class IndicationServiceV3 {
             }
             return Optional.of(latest.value() - baseline.value());
         }
+    }
+
+    public Optional<Double> findCombinedTrendDelta(List<String> locationIds, String measurementType,
+                                                   int windowSeconds, LocalDateTime nowUtc) {
+        if (locationIds == null || locationIds.isEmpty() || measurementType == null || nowUtc == null) {
+            return Optional.empty();
+        }
+        double sum = 0.0;
+        int count = 0;
+        for (String loc : locationIds) {
+            Optional<Double> d = findTrendDelta(loc, measurementType, windowSeconds, nowUtc);
+            if (d.isPresent()) {
+                sum += d.get();
+                count++;
+            }
+        }
+        return count > 0 ? Optional.of(sum / count) : Optional.empty();
+    }
+
+    public String resolveCombinedTrendDirection(String cacheId, List<String> locationIds, String measurementType,
+                                                int windowSeconds, double deadband, LocalDateTime nowUtc) {
+        if (cacheId == null || measurementType == null) {
+            return null;
+        }
+        String key = cacheKey(cacheId, measurementType);
+        Optional<Double> deltaOpt = findCombinedTrendDelta(locationIds, measurementType, windowSeconds, nowUtc);
+        if (deltaOpt.isPresent()) {
+            double delta = deltaOpt.get();
+            if (delta > deadband) {
+                lastTrendDirectionCache.put(key, "UP");
+                return "UP";
+            }
+            if (delta < -deadband) {
+                lastTrendDirectionCache.put(key, "DOWN");
+                return "DOWN";
+            }
+        }
+        return lastTrendDirectionCache.get(key);
     }
 
     public String resolveTrendDirection(String locationId, String measurementType, int windowSeconds,

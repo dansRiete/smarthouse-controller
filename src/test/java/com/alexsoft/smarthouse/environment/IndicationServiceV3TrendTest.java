@@ -88,6 +88,39 @@ class IndicationServiceV3TrendTest {
         assertThat(service.resolveTrendDirection("AVERAGE", "temp", 15, 0.0015, T0.plusSeconds(20)), is("UP"));
     }
 
+    private void saveRoom(String locationId, String type, double value, LocalDateTime utc) {
+        service.save(IndicationV3.builder()
+                .locationId(locationId)
+                .measurementType(type)
+                .value(value)
+                .utcTime(utc)
+                .localTime(utc)
+                .build());
+    }
+
+    @Test
+    void combinesRawRoomSensorDeltasOverFifteenSecondsAndFallsBackWhenOneOffline() {
+        List<String> rooms = List.of("LIVING-ROOM", "BEDROOM");
+        saveRoom("LIVING-ROOM", "temp", 24.00, T0);
+        saveRoom("BEDROOM", "temp", 23.50, T0);
+        saveRoom("LIVING-ROOM", "temp", 24.06, T0.plusSeconds(15));
+        saveRoom("BEDROOM", "temp", 23.52, T0.plusSeconds(15));
+
+        // Average delta = (0.06 + 0.02) / 2 = +0.04
+        assertThat(service.findCombinedTrendDelta(rooms, "temp", 15, T0.plusSeconds(15)).orElseThrow(), closeTo(0.04, 1e-6));
+        assertThat(service.resolveCombinedTrendDirection("AC-ROOMS", rooms, "temp", 15, 0.01, T0.plusSeconds(15)), is("UP"));
+
+        // Rapid turnaround on both raw rooms -> flips DOWN immediately
+        saveRoom("LIVING-ROOM", "temp", 24.02, T0.plusSeconds(30));
+        saveRoom("BEDROOM", "temp", 23.48, T0.plusSeconds(30));
+        assertThat(service.resolveCombinedTrendDirection("AC-ROOMS", rooms, "temp", 15, 0.01, T0.plusSeconds(30)), is("DOWN"));
+
+        // Single-room fallback (only LIVING-ROOM has AH samples)
+        saveRoom("LIVING-ROOM", "ah", 11.00, T0);
+        saveRoom("LIVING-ROOM", "ah", 10.95, T0.plusSeconds(15));
+        assertThat(service.resolveCombinedTrendDirection("DEH-ROOMS", rooms, "ah", 15, 0.015, T0.plusSeconds(15)), is("DOWN"));
+    }
+
     @Test
     void returnsNullDirectionWhenNoHistoryAvailable() {
         assertThat(service.resolveTrendDirection("AVERAGE", "temp", 60, 0.005, T0), is(nullValue()));
