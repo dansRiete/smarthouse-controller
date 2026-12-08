@@ -81,7 +81,6 @@
     acOffAtLabel: document.getElementById('acOffAtLabel'),
     acOnAtLabel: document.getElementById('acOnAtLabel'),
     acHighDelta: document.getElementById('acHighDelta'),
-    acHystMid: document.getElementById('acHystMid'),
     acHystIndicator: document.getElementById('acHystIndicator'),
     acDownBtn: document.getElementById('acDownBtn'),
     acUpBtn: document.getElementById('acUpBtn'),
@@ -105,7 +104,6 @@
     dehOffAtLabel: document.getElementById('dehOffAtLabel'),
     dehOnAtLabel: document.getElementById('dehOnAtLabel'),
     dehHighDelta: document.getElementById('dehHighDelta'),
-    dehHystMid: document.getElementById('dehHystMid'),
     dehHystIndicator: document.getElementById('dehHystIndicator'),
     roomHumInline: document.getElementById('roomHumInline'),
     dehDownBtn: document.getElementById('dehDownBtn'),
@@ -485,12 +483,6 @@
   function updateHystBar(els, lowVal, setVal, highVal, actualVal, baseCls, isOffLocked, lowDeltaText, highDeltaText, trendDirection) {
     els.bar.classList.toggle('is-off-locked', isOffLocked);
     const span = (highVal != null && lowVal != null) ? (highVal - lowVal) : 0;
-    if (span > 0 && setVal != null) {
-      const midPct = Math.max(5, Math.min(95, ((setVal - lowVal) / span) * 100));
-      els.mid.style.left = `${midPct.toFixed(1)}%`;
-    } else {
-      els.mid.style.left = '50%';
-    }
 
     els.lowDelta.classList.add('hidden');
     els.highDelta.classList.add('hidden');
@@ -533,19 +525,20 @@
 
     el.unitToggleBtn.textContent = tempUnit();
 
-    // Outdoor badge: OUT 28°C · 75% (21mg/m³) — integer outdoor temp
+    // Outdoor badge: OUT 80°F (27°C) · 75% (21mg/m³) — integer outdoor temps
     if (d.outdoor && d.outdoor.temp != null) {
+      const fStr = Math.round(cToF(d.outdoor.temp));
       const cStr = Math.round(d.outdoor.temp);
-      let humPart = '';
+      let humHtml = '';
       if (d.outdoor.rh != null) {
-        humPart = ` · ${Math.round(d.outdoor.rh)}%`;
+        humHtml = ` <span class="chip-sep">·</span> <span class="chip-hi">${Math.round(d.outdoor.rh)}%</span>`;
         if (d.outdoor.ah != null) {
-          humPart += ` (${Math.round(d.outdoor.ah)}mg/m³)`;
+          humHtml += ` <span class="chip-dim">(${Math.round(d.outdoor.ah)}mg/m³)</span>`;
         }
       } else if (d.outdoor.ah != null) {
-        humPart = ` · ${Math.round(d.outdoor.ah)}mg/m³`;
+        humHtml = ` <span class="chip-sep">·</span> <span class="chip-dim">${Math.round(d.outdoor.ah)}mg/m³</span>`;
       }
-      el.outdoorBadge.textContent = `OUT ${cStr}°C${humPart}`;
+      el.outdoorBadge.innerHTML = `<span class="chip-dim">OUT</span> <span class="chip-hi">${fStr}°F</span> <span class="chip-dim">(${cStr}°C)</span>${humHtml}`;
       el.outdoorBadge.classList.remove('hidden');
     } else {
       el.outdoorBadge.classList.add('hidden');
@@ -581,7 +574,7 @@
       }
       updateHystBar(
         {
-          bar: el.acHystBar, mid: el.acHystMid, indicator: el.acHystIndicator,
+          bar: el.acHystBar, indicator: el.acHystIndicator,
           lowDelta: el.acLowDelta, highDelta: el.acHighDelta
         },
         acLow, ac.setting, acHigh, ac.actual,
@@ -672,7 +665,7 @@
       }
       updateHystBar(
         {
-          bar: el.dehHystBar, mid: el.dehHystMid, indicator: el.dehHystIndicator,
+          bar: el.dehHystBar, indicator: el.dehHystIndicator,
           lowDelta: el.dehLowDelta, highDelta: el.dehHighDelta
         },
         dehLowAh, deh.setting, dehHighAh, deh.actual,

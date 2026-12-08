@@ -104,6 +104,21 @@ html, body {
   color: var(--text-dim);
 }
 
+.chip-hi {
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.chip-dim {
+  color: #7c8ba1;
+  font-weight: 500;
+}
+
+.chip-sep {
+  color: #475569;
+  margin: 0 2px;
+}
+
 .conn-dot {
   width: 9px;
   height: 9px;
@@ -500,14 +515,6 @@ html, body {
   height: 5px;
   background: rgba(148, 163, 184, 0.36);
   border-radius: 999px;
-}
-
-.hyst-mid {
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
-  width: 1.5px;
-  background: rgba(255, 255, 255, 0.50);
 }
 
 .hyst-indicator {
