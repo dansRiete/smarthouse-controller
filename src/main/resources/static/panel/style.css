@@ -541,11 +541,6 @@ html, body {
   color: rgba(74, 222, 128, 0.95);
 }
 
-.hyst-indicator.at-end {
-  color: #fbbf24;
-  filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.45));
-}
-
 .hyst-indicator.at-end-left {
   left: -1px !important;
   transform: translate(0, -50%);
@@ -573,11 +568,6 @@ html, body {
 .delta-deh {
   color: rgba(74, 222, 128, 0.94);
   background: rgba(74, 222, 128, 0.14);
-}
-
-.hyst-delta.at-end {
-  color: #fbbf24;
-  background: rgba(245, 158, 11, 0.18);
 }
 
 /* Touch Steppers & Power Buttons */

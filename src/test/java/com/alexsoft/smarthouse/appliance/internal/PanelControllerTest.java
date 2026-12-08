@@ -168,4 +168,41 @@ class PanelControllerTest {
 
     assertThat(state.dehBucketFullSuspected(), is(false));
   }
+
+  @Test
+  void buildPanelState_resolvesChevronDirectionSolelyFromAcAndDehStates() {
+    Appliance ac = new Appliance();
+    ac.setCode("AC");
+    Appliance deh = new Appliance();
+    deh.setCode("DEH");
+    when(applianceService.getAllAppliances()).thenReturn(List.of(ac, deh));
+
+    // Both OFF -> both UP
+    ac.setState(ApplianceState.OFF);
+    deh.setState(ApplianceState.OFF);
+    PanelController.PanelStateResponse bothOff = panelController.buildPanelState(NOW);
+    assertThat(bothOff.appliances().get("AC").trendDirection(), is("UP"));
+    assertThat(bothOff.appliances().get("DEH").trendDirection(), is("UP"));
+
+    // AC ON, DEH OFF -> both DOWN (AC cools and dehumidifies)
+    ac.setState(ApplianceState.ON);
+    deh.setState(ApplianceState.OFF);
+    PanelController.PanelStateResponse acOnOnly = panelController.buildPanelState(NOW);
+    assertThat(acOnOnly.appliances().get("AC").trendDirection(), is("DOWN"));
+    assertThat(acOnOnly.appliances().get("DEH").trendDirection(), is("DOWN"));
+
+    // AC OFF, DEH ON -> AC UP, DEH DOWN
+    ac.setState(ApplianceState.OFF);
+    deh.setState(ApplianceState.ON);
+    PanelController.PanelStateResponse dehOnOnly = panelController.buildPanelState(NOW);
+    assertThat(dehOnOnly.appliances().get("AC").trendDirection(), is("UP"));
+    assertThat(dehOnOnly.appliances().get("DEH").trendDirection(), is("DOWN"));
+
+    // Both ON -> both DOWN
+    ac.setState(ApplianceState.ON);
+    deh.setState(ApplianceState.ON);
+    PanelController.PanelStateResponse bothOn = panelController.buildPanelState(NOW);
+    assertThat(bothOn.appliances().get("AC").trendDirection(), is("DOWN"));
+    assertThat(bothOn.appliances().get("DEH").trendDirection(), is("DOWN"));
+  }
 }

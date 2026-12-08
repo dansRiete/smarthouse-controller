@@ -491,9 +491,7 @@
     }
 
     els.lowDelta.classList.add('hidden');
-    els.lowDelta.classList.remove('at-end');
     els.highDelta.classList.add('hidden');
-    els.highDelta.classList.remove('at-end');
 
     if (actualVal == null || span <= 0) {
       els.indicator.className = `hyst-indicator ${baseCls} hidden`;
@@ -504,22 +502,20 @@
     const eps = 0.001;
     if (actualVal <= lowVal + eps) {
       els.indicator.style.left = '';
-      els.indicator.className = `hyst-indicator ${baseCls} ${dirCls} at-end at-end-left`;
+      els.indicator.className = `hyst-indicator ${baseCls} ${dirCls} at-end-left`;
       if (actualVal < lowVal - eps && lowDeltaText) {
         els.lowDelta.textContent = lowDeltaText;
         els.lowDelta.classList.remove('hidden');
-        els.lowDelta.classList.add('at-end');
       }
       return;
     }
 
     if (actualVal >= highVal - eps) {
       els.indicator.style.left = '';
-      els.indicator.className = `hyst-indicator ${baseCls} ${dirCls} at-end at-end-right`;
+      els.indicator.className = `hyst-indicator ${baseCls} ${dirCls} at-end-right`;
       if (actualVal > highVal + eps && highDeltaText) {
         els.highDelta.textContent = highDeltaText;
         els.highDelta.classList.remove('hidden');
-        els.highDelta.classList.add('at-end');
       }
       return;
     }
@@ -588,7 +584,7 @@
         },
         acLow, ac.setting, acHigh, ac.actual,
         'ind-ac', isOffLocked, acLowDeltaText, acHighDeltaText,
-        ac.trendDirection || (isOn ? 'DOWN' : 'UP')
+        isOn ? 'DOWN' : 'UP'
       );
 
       if (isOffLocked) {
@@ -679,7 +675,7 @@
         },
         dehLowAh, deh.setting, dehHighAh, deh.actual,
         'ind-deh', isOffLocked, dehLowDeltaText, dehHighDeltaText,
-        deh.trendDirection || (isOn ? 'DOWN' : 'UP')
+        (isOn || (ac && ac.state === 'ON')) ? 'DOWN' : 'UP'
       );
 
       if (isOffLocked) {
