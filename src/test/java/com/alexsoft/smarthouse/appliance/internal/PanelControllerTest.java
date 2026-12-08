@@ -24,6 +24,7 @@ import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -204,5 +205,14 @@ class PanelControllerTest {
     PanelController.PanelStateResponse bothOn = panelController.buildPanelState(NOW);
     assertThat(bothOn.appliances().get("AC").trendDirection(), is("DOWN"));
     assertThat(bothOn.appliances().get("DEH").trendDirection(), is("DOWN"));
+  }
+
+  @Test
+  void cancelBalconyDoorRecovery_delegatesToServiceAndReturnsFreshState() {
+    when(applianceService.getAllAppliances()).thenReturn(List.of());
+    var response = panelController.cancelBalconyDoorRecovery();
+    verify(balconyDoorClimateService).cancelRecovery(any());
+    assertThat(response.getStatusCode().is2xxSuccessful(), is(true));
+    assertThat(response.getBody(), is(notNullValue()));
   }
 }

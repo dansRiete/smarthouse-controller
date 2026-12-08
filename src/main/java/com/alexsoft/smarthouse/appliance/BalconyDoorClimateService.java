@@ -304,6 +304,57 @@ public class BalconyDoorClimateService {
         }
     }
 
+    @Transactional
+    public boolean cancelRecovery(LocalDateTime utc) {
+        boolean releaseAcLock;
+        boolean releaseDehLock;
+        LocalDateTime acPrevUntil;
+        LocalDateTime recoveryStart;
+        Double targetAh;
+        PersistedState toPersist;
+
+        synchronized (stateLock) {
+            if (mode != Mode.RECOVERING_HUMIDITY) {
+                return false;
+            }
+            releaseAcLock = acLockedByDoor;
+            releaseDehLock = dehLockedByDoor;
+            acPrevUntil = acPreviousLockedUntilUtc;
+            recoveryStart = recoveryStartedUtc;
+            targetAh = recoveryTargetAh;
+            resetToNormalLocked();
+            toPersist = snapshotForPersistenceLocked();
+        }
+
+        Appliance ac = applianceRepository.findById(AC_CODE).orElse(null);
+        Appliance deh = applianceRepository.findById(DEH_CODE).orElse(null);
+        Double currentTemp = resolveCurrentTemp(ac, utc);
+        Double currentAh = resolveCurrentAh(deh, utc);
+
+        boolean shouldTurnAcOff = ac != null
+                && releaseAcLock
+                && ac.getState() == ON
+                && ac.getSetting() != null
+                && ac.getHysteresisOff() != null
+                && currentTemp != null
+                && currentTemp < ac.getSetting() - ac.getHysteresisOff();
+
+        releaseDoorLocks(ac, deh, utc, releaseAcLock, releaseDehLock, acPrevUntil, shouldTurnAcOff);
+        persistState(toPersist);
+
+        Long durationSec = recoveryStart != null ? Duration.between(recoveryStart, utc).getSeconds() : null;
+        log.info("Balcony door humidity recovery cancelled by user (ah={}, targetAh={}, temp={}, turnAcOff={})",
+                currentAh, targetAh, currentTemp, shouldTurnAcOff);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("reason", "cancelled");
+        if (currentAh != null) data.put("ah", currentAh);
+        if (targetAh != null) data.put("targetAh", targetAh);
+        if (currentTemp != null) data.put("temp", currentTemp);
+        if (durationSec != null) data.put("durationSeconds", durationSec);
+        saveEvent(utc, "balcony-door.recovery.completed", data);
+        return true;
+    }
+
     public boolean isDoorOpen() {
         return Boolean.TRUE.equals(doorOpen);
     }

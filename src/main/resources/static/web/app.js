@@ -48,7 +48,9 @@
     acOffBtn: document.getElementById('acOffBtn'),
     acLockBtn: document.getElementById('acLockBtn'),
     acLockLabel: document.getElementById('acLockLabel'),
+    acDoorBannerWrap: document.getElementById('acDoorBannerWrap'),
     acDoorBanner: document.getElementById('acDoorBanner'),
+    acDoorCancelBtn: document.getElementById('acDoorCancelBtn'),
     acActualValue: document.getElementById('acActualValue'),
     acActualUnit: document.getElementById('acActualUnit'),
     acSetValue: document.getElementById('acSetValue'),
@@ -577,7 +579,7 @@
 
     // Separate door banners on AC and DEH cards
     const dehForBanner = d.appliances && d.appliances.DEH;
-    renderDoorBanners(d.balconyDoor, liveTempC, dehForBanner ? dehForBanner.actual : null);
+    renderDoorBanners(d.balconyDoor, refTempC, dehForBanner ? dehForBanner.actual : null);
 
     // Room mini chips (AC = temps, DEH = RH%) + CO2 + Last ventilated
     const rooms = d.rooms || [];
@@ -717,7 +719,7 @@
     }
   }
 
-  function renderDoorBanners(door, liveTempC, currentAh) {
+  function renderDoorBanners(door, refTempC, currentAh) {
     // Keep all balcony-door notifications exclusively on the AC tile
     el.dehDoorBanner.className = 'door-banner hidden';
     el.dehDoorBanner.textContent = '';
@@ -725,9 +727,11 @@
     setDoorBannerFill(el.dehDoorBanner, 0);
 
     if (!door || !door.mode || door.mode === 'NORMAL') {
-      el.acDoorBanner.className = 'door-banner hidden';
+      el.acDoorBannerWrap.classList.add('hidden');
+      el.acDoorBanner.className = 'door-banner';
       el.acDoorBanner.textContent = '';
       el.acDoorBanner.title = '';
+      el.acDoorCancelBtn.classList.add('hidden');
       setDoorBannerFill(el.acDoorBanner, 0);
       return;
     }
@@ -738,12 +742,16 @@
       const rem = Math.max(0, grace - elapsed);
       const fillPct = Math.max(0, Math.min(100, (elapsed / grace) * 100));
       const msg = rem > 0 ? `BALCONY OPEN · PAUSING IN ${rem}s` : 'BALCONY OPEN · PAUSING...';
+      el.acDoorBannerWrap.classList.remove('hidden');
       el.acDoorBanner.textContent = msg;
       el.acDoorBanner.className = 'door-banner door-banner-grace';
+      el.acDoorCancelBtn.classList.add('hidden');
       setDoorBannerFill(el.acDoorBanner, fillPct);
     } else if (door.mode === 'DOOR_OPEN_PAUSED') {
+      el.acDoorBannerWrap.classList.remove('hidden');
       el.acDoorBanner.textContent = 'BALCONY OPEN · AC & DEHUMIDIFIER PAUSED';
       el.acDoorBanner.className = 'door-banner door-banner-paused';
+      el.acDoorCancelBtn.classList.add('hidden');
       setDoorBannerFill(el.acDoorBanner, 0);
     } else if (door.mode === 'RECOVERING_HUMIDITY') {
       let fillPct = 6;
@@ -756,18 +764,43 @@
           fillPct = Math.max(4, Math.min(100, (doneDrop / totalDrop) * 100));
         }
       }
-      const targetRh = door.recoveryTargetAh != null ? Math.round(ahToRh(door.recoveryTargetAh, liveTempC)) : null;
-      const targetStr = targetRh != null ? ` → ${targetRh}%` : '';
+      const startRh = door.recoveryStartAh != null ? Math.round(ahToRh(door.recoveryStartAh, refTempC)) : null;
+      const targetRh = door.recoveryTargetAh != null ? Math.round(ahToRh(door.recoveryTargetAh, refTempC)) : null;
+      const startStr = startRh != null ? `${startRh}%` : '';
+      const targetStr = targetRh != null ? `${targetRh}%` : '';
       const tipDetail = door.recoveryTargetAh != null
         ? `${progressPct != null ? `${progressPct}% · ` : ''}AH ${currentAh != null ? currentAh.toFixed(1) : '--'} → ${door.recoveryTargetAh.toFixed(1)} mg/m³${door.recoveryStartAh != null ? ` (started ${door.recoveryStartAh.toFixed(1)})` : ''}`
         : '';
-      el.acDoorBanner.textContent = `AC HUMIDITY RECOVERY${targetStr}`;
+      el.acDoorBannerWrap.classList.remove('hidden');
+      el.acDoorBanner.innerHTML = `
+        <span class="door-banner-val door-banner-init">${escapeHtml(startStr)}</span>
+        <span class="door-banner-title">AC HUMIDITY RECOVERY</span>
+        <span class="door-banner-val door-banner-target">${escapeHtml(targetStr)}</span>
+      `;
       el.acDoorBanner.title = tipDetail;
       el.acDoorBanner.className = 'door-banner door-banner-recovery';
+      el.acDoorCancelBtn.classList.remove('hidden');
       setDoorBannerFill(el.acDoorBanner, fillPct);
     } else {
-      el.acDoorBanner.className = 'door-banner hidden';
+      el.acDoorBannerWrap.classList.add('hidden');
+      el.acDoorBanner.className = 'door-banner';
+      el.acDoorCancelBtn.classList.add('hidden');
       setDoorBannerFill(el.acDoorBanner, 0);
+    }
+  }
+
+  async function cancelAcHumidityRecovery() {
+    el.acDoorCancelBtn.disabled = true;
+    try {
+      const resp = await fetch('../panel/balcony-door/recovery/cancel', { method: 'POST' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      state.data = await resp.json();
+      render();
+      showToast('AC humidity recovery cancelled');
+    } catch (err) {
+      showToast('Failed to cancel recovery');
+    } finally {
+      el.acDoorCancelBtn.disabled = false;
     }
   }
 
@@ -1058,6 +1091,7 @@
 
   el.acDownBtn.addEventListener('click', () => adjustAcSetting('-'));
   el.acUpBtn.addEventListener('click', () => adjustAcSetting('+'));
+  el.acDoorCancelBtn.addEventListener('click', cancelAcHumidityRecovery);
   el.acPowerBtn.addEventListener('click', () => {
     const ac = state.data?.appliances?.AC;
     if (!ac) return;

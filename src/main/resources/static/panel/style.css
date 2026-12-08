@@ -695,6 +695,15 @@ html, body {
   margin-top: 4px;
 }
 
+.door-banner-wrap {
+  position: relative;
+  margin-top: 4px;
+}
+
+.door-banner-wrap .door-banner {
+  margin-top: 0;
+}
+
 .door-banner {
   position: relative;
   overflow: hidden;
@@ -741,11 +750,78 @@ html, body {
   background: rgba(56, 189, 248, 0.09);
   color: #e0f2fe;
   border: 1px solid rgba(56, 189, 248, 0.50);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 16px 5px 10px;
 }
 
 .door-banner-recovery::before {
-  background: linear-gradient(90deg, rgba(56, 189, 248, 0.22), rgba(56, 189, 248, 0.38));
-  border-right: 1px solid rgba(125, 211, 252, 0.55);
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.24), rgba(56, 189, 248, 0.42));
+  border-right: 1.5px solid rgba(125, 211, 252, 0.65);
+}
+
+.door-banner-val {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.door-banner-init {
+  color: #bae6fd;
+  font-weight: 700;
+}
+
+.door-banner-title {
+  flex: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.door-banner-target {
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.door-banner-cancel {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #172033;
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  color: #e2e8f0;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+  z-index: 2;
+}
+
+.door-banner-cancel:hover,
+.door-banner-cancel:active {
+  background: #3b1620;
+  border-color: rgba(248, 113, 113, 0.78);
+  color: #fecaca;
+}
+
+.door-banner-cancel:active {
+  transform: scale(0.92);
+}
+
+.door-banner-cancel:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .deh-metrics {

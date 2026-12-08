@@ -341,4 +341,48 @@ class BalconyDoorClimateServiceTest {
         assertThat(deh.getState(), is(OFF));
         assertThat(deh.isLocked(), is(true));
     }
+
+    @Test
+    void cancelRecovery_releasesDoorLocksAndTurnsAcOffWhenBelowOffThreshold() {
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        deh.setActual(13.8);
+        service.onDoorContactChanged(false, T0.plusMinutes(5));
+        service.evaluate(T0.plusMinutes(5).plusSeconds(10));
+        assertThat(service.getStatus(T0.plusMinutes(6)).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+
+        // Indoor temp already below AC.setting - hystOff (24.0 - 0.5 = 23.5)
+        // Past DEH 10m minimum off-cycle (switched off at T0+1m -> min-off ends T0+11m)
+        ac.setActual(23.1);
+        boolean cancelled = service.cancelRecovery(T0.plusMinutes(12));
+
+        assertThat(cancelled, is(true));
+        assertThat(service.getStatus(T0.plusMinutes(12)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.getState(), is(OFF));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(deh.isLocked(), is(false));
+        assertThat(deh.getLockedUntilUtc(), is(nullValue()));
+    }
+
+    @Test
+    void cancelRecovery_keepsAcOnWhenStillWarmRespectsDehMinOffAndReturnsFalseWhenNotRecovering() {
+        assertThat(service.cancelRecovery(T0), is(false));
+
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        deh.setActual(13.8);
+        service.onDoorContactChanged(false, T0.plusMinutes(5));
+        service.evaluate(T0.plusMinutes(5).plusSeconds(10));
+
+        // Indoor temp still warm (above AC.setting - hystOff = 23.5); within DEH 10m min-off window
+        ac.setActual(24.2);
+        boolean cancelled = service.cancelRecovery(T0.plusMinutes(8));
+
+        assertThat(cancelled, is(true));
+        assertThat(service.getStatus(T0.plusMinutes(8)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.getState(), is(ON));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(deh.isLocked(), is(true));
+        assertThat(deh.getLockedUntilUtc(), is(T0.plusMinutes(11)));
+    }
 }

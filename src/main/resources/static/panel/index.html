@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <title>SmartHouse Panel</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=27">
+  <link rel="stylesheet" href="style.css?v=28">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -48,7 +48,10 @@
           </div>
         </div>
 
-        <div id="acDoorBanner" class="door-banner hidden"></div>
+        <div id="acDoorBannerWrap" class="door-banner-wrap hidden">
+          <div id="acDoorBanner" class="door-banner"></div>
+          <button id="acDoorCancelBtn" class="door-banner-cancel hidden" type="button" title="Cancel AC humidity recovery" aria-label="Cancel AC humidity recovery">✕</button>
+        </div>
 
         <div class="thermostat-center">
           <div class="temp-hero-row">
@@ -219,6 +222,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=28"></script>
+  <script src="app.js?v=29"></script>
 </body>
 </html>

@@ -10,6 +10,7 @@ import com.alexsoft.smarthouse.environment.IndicationV3;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -48,6 +49,15 @@ public class PanelController {
     @GetMapping("/state")
     public ResponseEntity<PanelStateResponse> getPanelState() {
         return ResponseEntity.ok(buildPanelState(getUtc()));
+    }
+
+    @PostMapping("/balcony-door/recovery/cancel")
+    public ResponseEntity<PanelStateResponse> cancelBalconyDoorRecovery() {
+        LocalDateTime utc = getUtc();
+        if (balconyDoorClimateService != null) {
+            balconyDoorClimateService.cancelRecovery(utc);
+        }
+        return ResponseEntity.ok(buildPanelState(utc));
     }
 
     PanelStateResponse buildPanelState(LocalDateTime utc) {

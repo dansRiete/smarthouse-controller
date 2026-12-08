@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
   <div class="web-shell">
@@ -45,7 +45,10 @@
           </div>
         </div>
 
-        <div id="acDoorBanner" class="door-banner hidden"></div>
+        <div id="acDoorBannerWrap" class="door-banner-wrap hidden">
+          <div id="acDoorBanner" class="door-banner"></div>
+          <button id="acDoorCancelBtn" class="door-banner-cancel hidden" type="button" title="Cancel AC humidity recovery" aria-label="Cancel AC humidity recovery">✕</button>
+        </div>
 
         <div class="thermostat-center">
           <div class="temp-hero-row">
@@ -215,6 +218,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=21"></script>
+  <script src="app.js?v=22"></script>
 </body>
 </html>
