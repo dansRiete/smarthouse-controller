@@ -10,8 +10,9 @@
   const BRIGHTNESS_POLL_MS = 1500;
   const WAKE_THROTTLE_MS = 3000;
   const CELSIUS_REVERT_MS = 10000;
+  const CHARTS_AUTO_RETURN_MS = 30 * 1000;
   const SCREENSAVER_MOVE_MS = 5 * 60 * 1000;
-  const GRAFANA_DASHBOARD_PATH = '/d-solo/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
+  const GRAFANA_DASHBOARD_PATH = '/d-solo/smarthouse-panel/smarthouse-panel';
   const INDOOR_RANGES = new Set(['1h', '3h', '6h', '24h', '2d', '7d']);
   const OUT_RANGES = new Set(['1h', '3h', '6h', '24h', '2d', '7d', '30d']);
   const CHART_PANELS = {
@@ -35,6 +36,7 @@
     chartMode: 'temp',
     chartRange: INDOOR_RANGES.has(savedRange) ? savedRange : '6h',
     outChartRange: OUT_RANGES.has(savedOutRange) ? savedOutRange : '2d',
+    chartsAutoReturnTimer: null,
     useFahrenheit: true,
     unitRevertTimer: null,
     backoffMs: POLL_MS,
@@ -1064,6 +1066,22 @@
     `).join('');
   }
 
+  function clearChartsAutoReturn() {
+    clearTimeout(state.chartsAutoReturnTimer);
+    state.chartsAutoReturnTimer = null;
+  }
+
+  function scheduleChartsAutoReturn() {
+    clearChartsAutoReturn();
+    if (state.activeTab !== 'charts') return;
+    state.chartsAutoReturnTimer = setTimeout(() => {
+      state.chartsAutoReturnTimer = null;
+      if (state.activeTab === 'charts') {
+        closeCharts();
+      }
+    }, CHARTS_AUTO_RETURN_MS);
+  }
+
   function openChart(mode) {
     if (CHART_PANELS[mode]) {
       state.chartMode = mode;
@@ -1072,9 +1090,11 @@
     el.controlsView.classList.add('hidden');
     el.chartsView.classList.remove('hidden');
     renderCharts();
+    scheduleChartsAutoReturn();
   }
 
   function closeCharts() {
+    clearChartsAutoReturn();
     state.activeTab = 'controls';
     el.controlsView.classList.remove('hidden');
     el.chartsView.classList.add('hidden');
@@ -1219,7 +1239,12 @@
     e.stopPropagation();
     notifyTouchWake(true);
   });
-  document.addEventListener('pointerdown', () => notifyTouchWake(false), { passive: true });
+  document.addEventListener('pointerdown', () => {
+    notifyTouchWake(false);
+    if (state.activeTab === 'charts') {
+      scheduleChartsAutoReturn();
+    }
+  }, { passive: true });
   window.addEventListener('resize', () => {
     if (state.screensaverActive) {
       positionScreensaverWidget(true);
@@ -1253,6 +1278,7 @@
       if (CHART_PANELS[mode]) {
         state.chartMode = mode;
         renderCharts();
+        scheduleChartsAutoReturn();
       }
     });
   });
@@ -1270,10 +1296,14 @@
         localStorage.setItem('panel.chartRange', r);
       }
       renderCharts();
+      scheduleChartsAutoReturn();
     });
   });
 
-  el.chartsRefreshBtn.addEventListener('click', () => renderCharts(true));
+  el.chartsRefreshBtn.addEventListener('click', () => {
+    renderCharts(true);
+    scheduleChartsAutoReturn();
+  });
 
   el.unitToggleBtn.addEventListener('click', () => {
     state.useFahrenheit = !state.useFahrenheit;
