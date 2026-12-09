@@ -489,7 +489,7 @@ html, body {
 }
 
 .hyst-bar-ac {
-  width: min(350px, 96%);
+  width: min(440px, 100%);
   margin-top: 6px;
 }
 

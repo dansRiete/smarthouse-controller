@@ -405,7 +405,7 @@ html, body {
   grid-template-columns: 3.3rem auto 1fr auto 3.3rem;
   align-items: center;
   gap: 7px;
-  width: min(380px, 96%);
+  width: min(440px, 100%);
   margin-top: 8px;
 }
 
