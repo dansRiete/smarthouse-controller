@@ -12,7 +12,14 @@
   const CELSIUS_REVERT_MS = 10000;
   const SCREENSAVER_MOVE_MS = 5 * 60 * 1000;
   const GRAFANA_DASHBOARD_PATH = '/d-solo/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
-  const VALID_RANGES = new Set(['1h', '3h', '6h', '24h', '2d']);
+  const INDOOR_RANGES = new Set(['1h', '3h', '6h', '24h', '2d', '7d']);
+  const OUT_RANGES = new Set(['1h', '3h', '6h', '24h', '2d', '7d', '30d']);
+  const CHART_PANELS = {
+    temp: [1],
+    ah: [2],
+    co2: [3],
+    out: [6, 7]
+  };
   const DEFAULT_REF_TEMP_C = 23.5;
   const DEH_AH_REVEAL_MS = 5000;
 
@@ -20,12 +27,14 @@
   const IS_EMBED_SCREENSAVER = urlParams.get('embed') === 'screensaver';
 
   const savedRange = localStorage.getItem('panel.chartRange') || '6h';
+  const savedOutRange = localStorage.getItem('panel.outChartRange') || '2d';
 
   const state = {
     data: null,
     activeTab: 'controls',
-    chartMode: localStorage.getItem('panel.chartMode') || 'all',
-    chartRange: VALID_RANGES.has(savedRange) ? savedRange : '2d',
+    chartMode: 'temp',
+    chartRange: INDOOR_RANGES.has(savedRange) ? savedRange : '6h',
+    outChartRange: OUT_RANGES.has(savedOutRange) ? savedOutRange : '2d',
     useFahrenheit: true,
     unitRevertTimer: null,
     backoffMs: POLL_MS,
@@ -54,10 +63,9 @@
     panelRoot: document.getElementById('panelRoot'),
     clockTime: document.getElementById('clockTime'),
     clockDate: document.getElementById('clockDate'),
-    tabControlsBtn: document.getElementById('tabControlsBtn'),
-    tabChartsBtn: document.getElementById('tabChartsBtn'),
     controlsView: document.getElementById('controlsView'),
     chartsView: document.getElementById('chartsView'),
+    chartsBackBtn: document.getElementById('chartsBackBtn'),
     chartsGrid: document.getElementById('chartsGrid'),
     chartsRefreshBtn: document.getElementById('chartsRefreshBtn'),
     outdoorBadge: document.getElementById('outdoorBadge'),
@@ -1021,12 +1029,20 @@
     return `http://${host}:${GRAFANA_PORT}${GRAFANA_DASHBOARD_PATH}?${params.toString()}`;
   }
 
+  function activeChartRange() {
+    return state.chartMode === 'out' ? state.outChartRange : state.chartRange;
+  }
+
   function syncChartButtons() {
+    const isOut = state.chartMode === 'out';
+    const currentRange = activeChartRange();
     document.querySelectorAll('[data-chart-mode]').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-chart-mode') === state.chartMode);
     });
     document.querySelectorAll('[data-chart-range]').forEach(btn => {
-      btn.classList.toggle('active', btn.getAttribute('data-chart-range') === state.chartRange);
+      const outOnly = btn.getAttribute('data-out-only') === 'true';
+      btn.classList.toggle('hidden', outOnly && !isOut);
+      btn.classList.toggle('active', btn.getAttribute('data-chart-range') === currentRange);
     });
   }
 
@@ -1036,26 +1052,33 @@
       el.chartsGrid.innerHTML = '';
       return;
     }
-    const panelIds = state.chartMode === 'all' ? [1, 2, 3] : [Number(state.chartMode)];
+    const panelIds = CHART_PANELS[state.chartMode] || [1];
     el.chartsGrid.classList.toggle('single', panelIds.length === 1);
+    el.chartsGrid.classList.toggle('double', panelIds.length === 2);
+    const range = activeChartRange();
     const bust = forceReload ? Date.now() : 0;
     el.chartsGrid.innerHTML = panelIds.map(pid => `
       <div class="chart-frame-wrap">
-        <iframe class="chart-frame" src="${escapeHtml(buildGrafanaPanelUrl(pid, state.chartRange, bust))}" loading="eager" referrerpolicy="no-referrer"></iframe>
+        <iframe class="chart-frame" src="${escapeHtml(buildGrafanaPanelUrl(pid, range, bust))}" loading="eager" referrerpolicy="no-referrer"></iframe>
       </div>
     `).join('');
   }
 
-  function setActiveTab(tab) {
-    state.activeTab = tab;
-    const isCharts = tab === 'charts';
-    el.tabControlsBtn.classList.toggle('active', !isCharts);
-    el.tabControlsBtn.setAttribute('aria-selected', String(!isCharts));
-    el.tabChartsBtn.classList.toggle('active', isCharts);
-    el.tabChartsBtn.setAttribute('aria-selected', String(isCharts));
-    el.controlsView.classList.toggle('hidden', isCharts);
-    el.chartsView.classList.toggle('hidden', !isCharts);
+  function openChart(mode) {
+    if (CHART_PANELS[mode]) {
+      state.chartMode = mode;
+    }
+    state.activeTab = 'charts';
+    el.controlsView.classList.add('hidden');
+    el.chartsView.classList.remove('hidden');
     renderCharts();
+  }
+
+  function closeCharts() {
+    state.activeTab = 'controls';
+    el.controlsView.classList.remove('hidden');
+    el.chartsView.classList.add('hidden');
+    el.chartsGrid.innerHTML = '';
   }
 
   function applyUiBrightness(level) {
@@ -1202,21 +1225,50 @@
       positionScreensaverWidget(true);
     }
   });
-  el.tabControlsBtn.addEventListener('click', () => setActiveTab('controls'));
-  el.tabChartsBtn.addEventListener('click', () => setActiveTab('charts'));
+  function bindTileChartClick(cardEl, mode) {
+    cardEl.addEventListener('click', e => {
+      if (IS_EMBED_SCREENSAVER) return;
+      if (e.target.closest('button, a, input, select')) return;
+      openChart(mode);
+    });
+  }
+
+  bindTileChartClick(el.acCard, 'temp');
+  bindTileChartClick(el.dehCard, 'ah');
+  bindTileChartClick(el.co2Card, 'co2');
+  el.outdoorBadge.addEventListener('click', () => {
+    if (IS_EMBED_SCREENSAVER) return;
+    openChart('out');
+  });
+  el.chartsBackBtn.addEventListener('click', closeCharts);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && state.activeTab === 'charts') {
+      closeCharts();
+    }
+  });
 
   document.querySelectorAll('[data-chart-mode]').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.chartMode = btn.getAttribute('data-chart-mode');
-      localStorage.setItem('panel.chartMode', state.chartMode);
-      renderCharts();
+      const mode = btn.getAttribute('data-chart-mode');
+      if (CHART_PANELS[mode]) {
+        state.chartMode = mode;
+        renderCharts();
+      }
     });
   });
 
   document.querySelectorAll('[data-chart-range]').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.chartRange = btn.getAttribute('data-chart-range');
-      localStorage.setItem('panel.chartRange', state.chartRange);
+      const r = btn.getAttribute('data-chart-range');
+      if (state.chartMode === 'out') {
+        if (OUT_RANGES.has(r)) {
+          state.outChartRange = r;
+          localStorage.setItem('panel.outChartRange', r);
+        }
+      } else if (INDOOR_RANGES.has(r)) {
+        state.chartRange = r;
+        localStorage.setItem('panel.chartRange', r);
+      }
       renderCharts();
     });
   });

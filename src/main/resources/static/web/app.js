@@ -7,7 +7,7 @@
   const REQUESTER_ID = 'web-desktop';
   const GRAFANA_PORT = 30300;
   const GRAFANA_DASHBOARD_SLUG = '/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
-  const VALID_RANGES = new Set(['1h', '3h', '6h', '12h', '24h', '2d']);
+  const VALID_RANGES = new Set(['1h', '3h', '6h', '12h', '24h', '2d', '7d']);
   const DEFAULT_REF_TEMP_C = 23.5;
   const DEH_AH_REVEAL_MS = 5000;
 

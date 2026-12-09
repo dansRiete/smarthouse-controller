@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <title>SmartHouse Panel</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=31">
+  <link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -19,12 +19,8 @@
         <span id="clockTime" class="clock-time">--:--</span>
         <span id="clockDate" class="clock-date">---</span>
       </div>
-      <nav class="nav-tabs" role="tablist" aria-label="Panel views">
-        <button id="tabControlsBtn" class="nav-tab active" type="button" role="tab" aria-selected="true">Controls</button>
-        <button id="tabChartsBtn" class="nav-tab" type="button" role="tab" aria-selected="false">Charts</button>
-      </nav>
       <div class="topbar-right">
-        <span id="outdoorBadge" class="chip chip-muted hidden">OUT --°</span>
+        <button id="outdoorBadge" class="chip chip-muted chip-clickable hidden" type="button" title="View outdoor temp &amp; humidity charts">OUT --°</button>
         <span id="connDot" class="conn-dot conn-pending" title="Connection status"></span>
         <button id="unitToggleBtn" class="icon-btn" type="button" title="Toggle °F / °C">°F</button>
         <button id="fsBtn" class="icon-btn" type="button" title="Fullscreen">⛶</button>
@@ -158,14 +154,17 @@
       </div>
     </main>
 
-    <!-- Grafana Charts Tab -->
+    <!-- Grafana Charts View (opened by tapping a tile or OUT badge) -->
     <section id="chartsView" class="charts-view hidden" aria-label="Grafana charts">
       <div class="charts-toolbar">
-        <div class="seg-group" role="group" aria-label="Chart selector">
-          <button class="seg-btn active" data-chart-mode="all" type="button">All</button>
-          <button class="seg-btn" data-chart-mode="1" type="button">Temp</button>
-          <button class="seg-btn" data-chart-mode="2" type="button">AH</button>
-          <button class="seg-btn" data-chart-mode="3" type="button">CO₂</button>
+        <div class="charts-toolbar-left">
+          <button id="chartsBackBtn" class="back-btn" type="button">← Back</button>
+          <div class="seg-group" role="group" aria-label="Chart selector">
+            <button class="seg-btn" data-chart-mode="temp" type="button">Temp</button>
+            <button class="seg-btn" data-chart-mode="ah" type="button">Humidity</button>
+            <button class="seg-btn" data-chart-mode="co2" type="button">CO₂</button>
+            <button class="seg-btn" data-chart-mode="out" type="button">Out</button>
+          </div>
         </div>
         <div class="charts-toolbar-right">
           <div class="seg-group" role="group" aria-label="Time range">
@@ -174,6 +173,8 @@
             <button class="seg-btn active" data-chart-range="6h" type="button">6h</button>
             <button class="seg-btn" data-chart-range="24h" type="button">24h</button>
             <button class="seg-btn" data-chart-range="2d" type="button">2d</button>
+            <button class="seg-btn" data-chart-range="7d" type="button">7d</button>
+            <button class="seg-btn hidden" data-chart-range="30d" data-out-only="true" type="button">30d</button>
           </div>
           <button id="chartsRefreshBtn" class="icon-btn" type="button" title="Reload charts">↻</button>
         </div>
@@ -221,6 +222,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=31"></script>
+  <script src="app.js?v=32"></script>
 </body>
 </html>

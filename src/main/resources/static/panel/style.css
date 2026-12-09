@@ -119,6 +119,20 @@ html, body {
   margin: 0 2px;
 }
 
+.chip-clickable {
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.chip-clickable:hover {
+  background: #1c2436;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.chip-clickable:active {
+  transform: scale(0.96);
+}
+
 .conn-dot {
   width: 9px;
   height: 9px;
@@ -153,38 +167,6 @@ html, body {
   border-color: rgba(56, 189, 248, 0.45);
 }
 
-/* Top Bar Tabs */
-.nav-tabs {
-  display: inline-flex;
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 2px;
-  gap: 2px;
-}
-
-.nav-tab {
-  background: transparent;
-  color: var(--text-dim);
-  border: none;
-  border-radius: 9px;
-  height: 30px;
-  padding: 0 14px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.nav-tab.active {
-  background: var(--blue-bg);
-  color: var(--blue);
-}
-
-.nav-tab:active {
-  transform: scale(0.96);
-}
-
 /* Charts View */
 .charts-view {
   flex: 1;
@@ -202,10 +184,35 @@ html, body {
   flex-wrap: wrap;
 }
 
+.charts-toolbar-left,
 .charts-toolbar-right {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.back-btn {
+  background: var(--surface-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  height: 34px;
+  padding: 0 13px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.back-btn:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.back-btn:active {
+  transform: scale(0.96);
 }
 
 .seg-group {
@@ -243,12 +250,16 @@ html, body {
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr;
-  grid-template-rows: repeat(3, 1fr);
+  grid-template-rows: 1fr;
   gap: 10px;
 }
 
 .charts-grid.single {
   grid-template-rows: 1fr;
+}
+
+.charts-grid.double {
+  grid-template-rows: repeat(2, 1fr);
 }
 
 .chart-frame-wrap {
@@ -268,7 +279,6 @@ html, body {
 
 @media (max-width: 520px) {
   .clock-date { display: none; }
-  .nav-tab { padding: 0 10px; font-size: 0.8rem; }
 }
 
 /* Main Grid — 50% AC Left / 25% Dehumidifier Top-Right + 25% CO2 Bottom-Right */
@@ -310,6 +320,7 @@ html, body {
   min-height: 0;
   position: relative;
   overflow: hidden;
+  cursor: pointer;
   transition: border-color 0.3s ease, box-shadow 0.3s ease;
 }
 
@@ -1285,7 +1296,6 @@ body.embed-screensaver .panel-root {
   cursor: none;
 }
 
-body.embed-screensaver .nav-tabs,
 body.embed-screensaver #fsBtn,
 body.embed-screensaver #unitToggleBtn {
   display: none !important;
