@@ -18,7 +18,7 @@
     temp: [1],
     ah: [2],
     co2: [3],
-    out: [6, 7]
+    out: [12]
   };
   const DEFAULT_REF_TEMP_C = 23.5;
   const DEH_AH_REVEAL_MS = 5000;
