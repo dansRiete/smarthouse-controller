@@ -105,7 +105,7 @@
     dehOnAtLabel: document.getElementById('dehOnAtLabel'),
     dehHighDelta: document.getElementById('dehHighDelta'),
     dehHystIndicator: document.getElementById('dehHystIndicator'),
-    roomHumInline: document.getElementById('roomHumInline'),
+    roomHumRow: document.getElementById('roomHumRow'),
     dehDownBtn: document.getElementById('dehDownBtn'),
     dehUpBtn: document.getElementById('dehUpBtn'),
     dehPowerBtn: document.getElementById('dehPowerBtn'),
@@ -612,11 +612,15 @@
       </div>
     `).join('');
 
-    el.roomHumInline.innerHTML = rooms.map(r => {
-      const shortLabel = r.label === 'Living Room' ? 'Living' : r.label;
+    el.roomHumRow.innerHTML = rooms.map(r => {
       const rhText = r.rh != null ? `${Math.round(r.rh)}%` : '--%';
-      return `${escapeHtml(shortLabel)} <strong>${rhText}</strong>`;
-    }).join(' · ');
+      return `
+        <div class="room-mini${r.stale ? ' stale' : ''}">
+          <span class="room-mini-name">${escapeHtml(r.label)}</span>
+          <span class="room-mini-val">${rhText}</span>
+        </div>
+      `;
+    }).join('');
 
     renderCo2(rooms);
     renderVentilated(rooms, d.serverTimeUtc);

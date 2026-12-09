@@ -282,7 +282,7 @@ html, body {
 
 .right-col {
   display: grid;
-  grid-template-rows: 1fr 1fr;
+  grid-template-rows: 1.15fr 0.85fr;
   gap: 10px;
   min-height: 0;
 }
@@ -480,19 +480,21 @@ html, body {
   font-weight: 600;
 }
 
-/* Hysteresis Range Track (Uniform Gray End Labels + Soft Dot) */
+/* Hysteresis Range Track (Symmetric 5-col grid so SET stays centered regardless of overshoot pills) */
 .hyst-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 3.1rem auto 1fr auto 3.1rem;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 
 .hyst-bar-ac {
-  width: min(290px, 90%);
+  width: min(350px, 96%);
   margin-top: 6px;
 }
 
 .hyst-bar-deh {
+  grid-template-columns: 2.6rem auto 1fr auto 2.6rem;
   width: 100%;
   margin-top: 2px;
 }
@@ -565,6 +567,17 @@ html, body {
   padding: 1px 5px;
   border-radius: 5px;
   white-space: nowrap;
+  justify-self: start;
+}
+
+.hyst-bar > .hyst-delta:first-child {
+  justify-self: end;
+}
+
+.hyst-delta.hidden {
+  display: inline-block !important;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .delta-ac {
@@ -862,7 +875,7 @@ html, body {
 
 .deh-secondary {
   flex: 1;
-  max-width: 265px;
+  max-width: 330px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -880,15 +893,9 @@ html, body {
   font-weight: 600;
 }
 
-.deh-rooms-inline {
-  font-size: 0.74rem;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.deh-rooms-inline strong {
-  color: var(--text-dim);
-  font-weight: 600;
+.card-deh .room-mini {
+  padding: 5px 10px;
+  font-size: 0.8rem;
 }
 
 .deh-controls {

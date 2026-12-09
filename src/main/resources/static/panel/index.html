@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <title>SmartHouse Panel</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=29">
+  <link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -120,7 +120,6 @@
                 <span id="dehOnAtLabel" class="hyst-end">--%</span>
                 <span id="dehHighDelta" class="hyst-delta delta-deh hidden"></span>
               </div>
-              <div id="roomHumInline" class="deh-rooms-inline"></div>
             </div>
           </div>
 
@@ -130,6 +129,8 @@
             <button id="dehUpBtn" class="step-btn step-btn-sm" type="button" aria-label="Increase humidity target">+</button>
             <button id="fanPowerBtn" class="power-btn power-btn-sm power-btn-fan" type="button">FAN OFF</button>
           </div>
+
+          <div id="roomHumRow" class="room-mini-row"></div>
         </section>
 
         <!-- Bottom-Right 25%: CO2 Air Quality Card -->
@@ -220,6 +221,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=30"></script>
+  <script src="app.js?v=31"></script>
 </body>
 </html>
