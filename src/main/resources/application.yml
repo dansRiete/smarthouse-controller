@@ -136,6 +136,8 @@ metar-locations:
       KMIA: America/New_York
     FORT-LAUDERDALE:
       KFLL: America/New_York
+    NORTH-PERRY:
+      KHWO: America/New_York
     ORLANDO:
       KMCO: America/New_York
     BOISE:

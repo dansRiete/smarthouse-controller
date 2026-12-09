@@ -36,7 +36,10 @@ import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static com.alexsoft.smarthouse.core.util.DateUtils.toLocalDateTimeAtZone;
@@ -51,6 +54,7 @@ public class MetarService {
     static final int CB_FAILURE_THRESHOLD = 3;
     static final Duration CB_INITIAL_COOLDOWN = Duration.ofMinutes(15);
     static final Duration CB_MAX_COOLDOWN = Duration.ofHours(6);
+    private static final Pattern RMK_TEMP_GROUP = Pattern.compile("\\bT([01])(\\d{3})([01])(\\d{3})\\b");
 
     @Value("${avwx.token}")
     private String avwxToken;
@@ -76,6 +80,7 @@ public class MetarService {
     private final Executor ioTaskExecutor;
 
     private Clock clock = Clock.systemDefaultZone();
+    private final Map<String, ZonedDateTime> lastSavedIssueTimeByLocation = new ConcurrentHashMap<>();
     private int aircraftConsecutiveFailures = 0;
     private Duration aircraftCurrentCooldown = CB_INITIAL_COOLDOWN;
     private LocalDateTime aircraftCircuitOpenUntil = null;
@@ -128,31 +133,104 @@ public class MetarService {
                     String key = entry.getKey();
                     Map<String, String> value = entry.getValue();
                     try {
-                        Metar metar = readMetar(value.keySet().stream().findFirst().get());
-                        if (metarIsNotExpired(metar)) {
-                            Float temp = Float.valueOf(metar.getTemperature().getValue());
-                            Integer dewpoint = metar.getDewpoint().getValue();
-                            Integer rh = tempUtils.calculateRelativeHumidity(temp, Float.valueOf(dewpoint));
-                            Double ah = tempUtils.calculateAbsoluteHumidity(temp, rh).doubleValue();
-                            LocalDateTime now = ZonedDateTime.now(ZoneId.of("UTC")).toLocalDateTime();
-                            Optional<String> timeZone = value.values().stream().findFirst();
-                            LocalDateTime localTime = toLocalDateTimeAtZone(now, timeZone);
-                            IndicationV3.IndicationV3Builder builder = IndicationV3.builder()
-                                    .publisherId("AVWX").utcTime(now).localTime(localTime).locationId(key);
-                            indicationServiceV3.saveAll(List.of(
-                                    builder.measurementType("temp").unit("c").value(temp.doubleValue()).build(),
-                                    builder.measurementType("rh").unit("%").value(rh.doubleValue()).build(),
-                                    builder.measurementType("ah").unit("g/m3").value(ah).build()
-                            ));
-                        } else {
-                            LOGGER.info("Metar is expired: {}", metar);
-                        }
+                        String icao = value.keySet().stream().findFirst().get();
+                        Optional<String> timeZone = value.values().stream().findFirst();
+                        Metar metar = readMetar(icao);
+                        processMetarForLocation(key, icao, timeZone, metar);
                     } catch (Exception e) {
                         LOGGER.error("Error during retrieving and processing metar data for {}", key, e);
                     }
                 }, ioTaskExecutor)).toList();
 
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+    }
+
+    void processMetarForLocation(String locationId, String icao, Optional<String> timeZone, Metar metar) {
+        if (!metarIsNotExpired(metar)) {
+            LOGGER.info("Metar is expired: {}", metar);
+            return;
+        }
+        ZonedDateTime issueTime = metar.getTime().getIssueDateTime();
+        ZonedDateTime prevIssue = lastSavedIssueTimeByLocation.get(locationId);
+        if (prevIssue != null && prevIssue.isEqual(issueTime)) {
+            LOGGER.debug("Skipping duplicate METAR for {} ({}) issueTime={}", locationId, icao, issueTime);
+            return;
+        }
+        Double[] td = resolvePreciseTempAndDewpoint(metar);
+        Double temp = td[0];
+        Double dewpoint = td[1];
+        if (temp == null || dewpoint == null) {
+            LOGGER.warn("METAR missing temp/dewpoint for {} ({}): {}", locationId, icao, metar.getRaw());
+            return;
+        }
+        Double rh = tempUtils.calculateRelativeHumidityDecimal(temp, dewpoint);
+        Double ah = tempUtils.calculateAbsoluteHumidityFromDewpoint(temp, dewpoint);
+        if (rh == null || ah == null) {
+            LOGGER.warn("METAR invalid temp/dewpoint for {} ({}): temp={}, dewpoint={}", locationId, icao, temp, dewpoint);
+            return;
+        }
+        LocalDateTime now = ZonedDateTime.now(ZoneId.of("UTC")).toLocalDateTime();
+        LocalDateTime localTime = toLocalDateTimeAtZone(now, timeZone);
+        IndicationV3.IndicationV3Builder builder = IndicationV3.builder()
+                .publisherId("AVWX").utcTime(now).localTime(localTime).locationId(locationId);
+        indicationServiceV3.saveAll(List.of(
+                builder.measurementType("temp").unit("c").value(temp).build(),
+                builder.measurementType("rh").unit("%").value(rh).build(),
+                builder.measurementType("ah").unit("g/m3").value(ah).build()
+        ));
+        lastSavedIssueTimeByLocation.put(locationId, issueTime);
+    }
+
+    static Double[] resolvePreciseTempAndDewpoint(Metar metar) {
+        if (metar == null) {
+            return new Double[]{null, null};
+        }
+        Double temp = null;
+        Double dewpoint = null;
+        if (metar.getRemarksInfo() != null) {
+            if (metar.getRemarksInfo().getTemperatureDecimal() != null) {
+                temp = metar.getRemarksInfo().getTemperatureDecimal().getValue();
+            }
+            if (metar.getRemarksInfo().getDewpointDecimal() != null) {
+                dewpoint = metar.getRemarksInfo().getDewpointDecimal().value;
+            }
+        }
+        if (temp == null || dewpoint == null) {
+            Double[] parsed = parseRmkTempGroup(metar.getRemarks());
+            if (parsed == null) {
+                parsed = parseRmkTempGroup(metar.getRaw());
+            }
+            if (parsed != null) {
+                if (temp == null) temp = parsed[0];
+                if (dewpoint == null) dewpoint = parsed[1];
+            }
+        }
+        if (temp == null && metar.getTemperature() != null && metar.getTemperature().getValue() != null) {
+            temp = metar.getTemperature().getValue().doubleValue();
+        }
+        if (dewpoint == null && metar.getDewpoint() != null && metar.getDewpoint().getValue() != null) {
+            dewpoint = metar.getDewpoint().getValue().doubleValue();
+        }
+        return new Double[]{temp, dewpoint};
+    }
+
+    static Double[] parseRmkTempGroup(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        Matcher m = RMK_TEMP_GROUP.matcher(text);
+        if (!m.find()) {
+            return null;
+        }
+        double temp = Integer.parseInt(m.group(2)) / 10.0;
+        if ("1".equals(m.group(1))) {
+            temp = -temp;
+        }
+        double dew = Integer.parseInt(m.group(4)) / 10.0;
+        if ("1".equals(m.group(3))) {
+            dew = -dew;
+        }
+        return new Double[]{temp, dew};
     }
 
     @Async("ioTaskExecutor")

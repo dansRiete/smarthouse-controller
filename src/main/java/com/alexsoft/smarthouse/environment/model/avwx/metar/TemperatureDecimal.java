@@ -35,7 +35,7 @@ public class TemperatureDecimal {
     @JsonProperty("repr")
     public String repr;
     @JsonProperty("value")
-    public Integer value;
+    public Double value;
     @JsonProperty("spoken")
     public String spoken;
     @JsonIgnore

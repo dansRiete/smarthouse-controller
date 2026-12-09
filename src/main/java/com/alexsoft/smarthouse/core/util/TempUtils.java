@@ -71,4 +71,28 @@ public class TempUtils {
         return Math.round(rh * 10) / 10.0;
     }
 
+    public Double calculateRelativeHumidityDecimal(final Double tempC, final Double dewpointC) {
+        if (tempC == null || dewpointC == null || dewpointC > tempC) {
+            return null;
+        }
+        double rh = 100.0 * (Math.exp((17.625 * dewpointC) / (243.04 + dewpointC))
+                / Math.exp((17.625 * tempC) / (243.04 + tempC)));
+        if (Double.isNaN(rh) || Double.isInfinite(rh)) {
+            return null;
+        }
+        return Math.round(Math.max(0.0, Math.min(100.0, rh)) * 10.0) / 10.0;
+    }
+
+    public Double calculateAbsoluteHumidityFromDewpoint(final Double tempC, final Double dewpointC) {
+        if (tempC == null || dewpointC == null || dewpointC > tempC || tempC <= -273.15) {
+            return null;
+        }
+        double vaporPressureHpa = 6.112 * Math.exp((17.67 * dewpointC) / (243.5 + dewpointC));
+        double ah = (216.74 * vaporPressureHpa) / (273.15 + tempC);
+        if (Double.isNaN(ah) || Double.isInfinite(ah)) {
+            return null;
+        }
+        return Math.round(ah * 100.0) / 100.0;
+    }
+
 }

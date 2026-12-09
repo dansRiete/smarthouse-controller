@@ -71,4 +71,20 @@ public class TempUtilsTest {
         assertEquals(23.25, ApplianceController.decreaseTemperature(23.31));
     }
 
+    @Test
+    public void calculateAbsoluteHumidityFromDewpoint_usesDecimalPrecisionWithoutIntegerRhRounding() {
+        // Live KFLL T02560222 -> 25.6°C / 22.2°C
+        assertEquals(81.5, tempUtils.calculateRelativeHumidityDecimal(25.6, 22.2));
+        assertEquals(19.41, tempUtils.calculateAbsoluteHumidityFromDewpoint(25.6, 22.2));
+
+        // Live KHWO T02390228 -> 23.9°C / 22.8°C
+        assertEquals(93.6, tempUtils.calculateRelativeHumidityDecimal(23.9, 22.8));
+        assertEquals(20.25, tempUtils.calculateAbsoluteHumidityFromDewpoint(23.9, 22.8));
+
+        // Negative temps & invalid inputs
+        assertEquals(3.58, tempUtils.calculateAbsoluteHumidityFromDewpoint(-1.5, -4.2));
+        assertNull(tempUtils.calculateAbsoluteHumidityFromDewpoint(20.0, 21.0));
+        assertNull(tempUtils.calculateAbsoluteHumidityFromDewpoint(null, 15.0));
+    }
+
 }
