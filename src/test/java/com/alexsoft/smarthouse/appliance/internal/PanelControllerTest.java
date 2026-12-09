@@ -215,4 +215,36 @@ class PanelControllerTest {
     assertThat(response.getStatusCode().is2xxSuccessful(), is(true));
     assertThat(response.getBody(), is(notNullValue()));
   }
+
+  @Test
+  void buildPanelState_usesOutdoorTempWithFllHumidityAndFallsBackToOutdoorWhenFllStale() {
+    when(applianceService.getAllAppliances()).thenReturn(List.of());
+    when(indicationServiceV3.findLatestRecent(eq("OUTDOOR"), eq("temp"), any()))
+        .thenReturn(Optional.of(reading("OUTDOOR", "temp", 28.4, NOW.minusMinutes(5))));
+    when(indicationServiceV3.findLatestRecent(eq("OUTDOOR"), eq("rh"), any()))
+        .thenReturn(Optional.of(reading("OUTDOOR", "rh", 78.0, NOW.minusMinutes(5))));
+    when(indicationServiceV3.findLatestRecent(eq("OUTDOOR"), eq("ah"), any()))
+        .thenReturn(Optional.of(reading("OUTDOOR", "ah", 21.5, NOW.minusMinutes(5))));
+    when(indicationServiceV3.findLatestRecent(eq("FORT-LAUDERDALE"), eq("rh"), any()))
+        .thenReturn(Optional.of(reading("FORT-LAUDERDALE", "rh", 66.0, NOW.minusMinutes(15))));
+    when(indicationServiceV3.findLatestRecent(eq("FORT-LAUDERDALE"), eq("ah"), any()))
+        .thenReturn(Optional.of(reading("FORT-LAUDERDALE", "ah", 18.0, NOW.minusMinutes(15))));
+
+    PanelController.PanelStateResponse withFll = panelController.buildPanelState(NOW);
+    assertThat(withFll.outdoor().locationId(), is("OUTDOOR"));
+    assertThat(withFll.outdoor().temp(), is(28.4));
+    assertThat(withFll.outdoor().rh(), is(66.0));
+    assertThat(withFll.outdoor().ah(), is(18.0));
+
+    // When FLL is missing/stale, fall back to OUTDOOR rh/ah
+    when(indicationServiceV3.findLatestRecent(eq("FORT-LAUDERDALE"), eq("rh"), any()))
+        .thenReturn(Optional.empty());
+    when(indicationServiceV3.findLatestRecent(eq("FORT-LAUDERDALE"), eq("ah"), any()))
+        .thenReturn(Optional.empty());
+
+    PanelController.PanelStateResponse fallback = panelController.buildPanelState(NOW);
+    assertThat(fallback.outdoor().temp(), is(28.4));
+    assertThat(fallback.outdoor().rh(), is(78.0));
+    assertThat(fallback.outdoor().ah(), is(21.5));
+  }
 }

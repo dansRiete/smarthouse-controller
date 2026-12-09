@@ -34,7 +34,8 @@ import static com.alexsoft.smarthouse.core.util.DateUtils.toLocalDateTime;
 public class PanelController {
 
     private static final List<String> DEFAULT_ROOMS = List.of("LIVING-ROOM", "BEDROOM");
-    private static final List<String> OUTDOOR_LOCATIONS = List.of("OUTDOOR", "FORT-LAUDERDALE");
+    private static final String FLL_LOCATION = "FORT-LAUDERDALE";
+    private static final List<String> OUTDOOR_LOCATIONS = List.of("OUTDOOR", FLL_LOCATION);
     private static final long ROOM_STALE_MINUTES = 15;
     private static final long OUTDOOR_STALE_MINUTES = 90;
     private static final long VENTILATED_LOOKBACK_DAYS = 14;
@@ -213,11 +214,14 @@ public class PanelController {
         for (String loc : OUTDOOR_LOCATIONS) {
             Optional<IndicationV3> temp = indicationServiceV3.findLatestRecent(loc, "temp", cutoff);
             if (temp.isPresent() && temp.get().getUtcTime() != null && !temp.get().getUtcTime().isBefore(cutoff)) {
-                Optional<IndicationV3> rh = indicationServiceV3.findLatestRecent(loc, "rh", cutoff);
-                Optional<IndicationV3> ah = indicationServiceV3.findLatestRecent(loc, "ah", cutoff);
                 Double tempVal = temp.get().getValue();
-                Double rhVal = rh.map(IndicationV3::getValue).orElse(null);
-                Double ahVal = ah.map(IndicationV3::getValue).orElse(null);
+                Optional<IndicationV3> fllAh = indicationServiceV3.findLatestRecent(FLL_LOCATION, "ah", cutoff);
+                Optional<IndicationV3> fllRh = indicationServiceV3.findLatestRecent(FLL_LOCATION, "rh", cutoff);
+                Optional<IndicationV3> locAh = FLL_LOCATION.equals(loc) ? fllAh : indicationServiceV3.findLatestRecent(loc, "ah", cutoff);
+                Optional<IndicationV3> locRh = FLL_LOCATION.equals(loc) ? fllRh : indicationServiceV3.findLatestRecent(loc, "rh", cutoff);
+
+                Double ahVal = fllAh.map(IndicationV3::getValue).orElseGet(() -> locAh.map(IndicationV3::getValue).orElse(null));
+                Double rhVal = fllRh.map(IndicationV3::getValue).orElseGet(() -> locRh.map(IndicationV3::getValue).orElse(null));
                 if (ahVal == null && tempVal != null && rhVal != null) {
                     ahVal = tempUtils.calculateAbsoluteHumidity(tempVal.floatValue(), (int) Math.round(rhVal)).doubleValue();
                 }
