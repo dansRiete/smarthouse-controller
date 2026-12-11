@@ -394,4 +394,85 @@ class ApplianceServicePwrControlTest {
         applianceService.powerControl("AC", LocalDateTime.of(2026, 12, 4, 15, 1));
         verify(applianceFacade).toggle(eq(ac), eq(ON), any(), eq("pwr-control"), eq(true));
     }
+
+    @Test
+    void ac_predictivePreOff_starts82SecondsEarlyThenCompletesToggleOff() {
+        Appliance ac = acOn(); // setting 25.0, hystOff 1.0 -> offThreshold 24.0
+        LocalDateTime t0 = LocalDateTime.of(2026, 12, 10, 20, 12, 0);
+        mockAcAvg(ac, 24.05);
+        when(indicationServiceV3.findTrendDelta("AVERAGE", "temp", 120, t0))
+                .thenReturn(Optional.of(-0.12)); // 82s drop = 0.082 -> projected 23.968 < 24.0
+
+        applianceService.powerControl("AC", t0);
+
+        verify(applianceFacade).initiateAcPreOff(ac, t0, "pwr-control");
+        verify(applianceFacade, never()).toggle(eq(ac), eq(OFF), any(), any(), anyBoolean());
+        verify(applianceFacade).sendState(ac);
+
+        // Mid-pre-off (40s later): still waiting, do not cancel or toggle OFF yet
+        LocalDateTime tMid = t0.plusSeconds(40);
+        mockAcAvg(ac, 24.02);
+        when(applianceFacade.isAcPreOffActiveFor("pwr-control")).thenReturn(true);
+        when(applianceFacade.isAcPreOffElapsed(tMid)).thenReturn(false);
+        when(indicationServiceV3.findTrendDelta("AVERAGE", "temp", 120, tMid))
+                .thenReturn(Optional.of(-0.10));
+
+        applianceService.powerControl("AC", tMid);
+
+        verify(applianceFacade, never()).cancelAcPreOff(ac);
+        verify(applianceFacade, never()).toggle(eq(ac), eq(OFF), any(), any(), anyBoolean());
+
+        // 82s elapsed -> flip AC state to OFF
+        LocalDateTime tDone = t0.plusSeconds(82);
+        mockAcAvg(ac, 24.00);
+        when(applianceFacade.isAcPreOffElapsed(tDone)).thenReturn(true);
+        when(indicationServiceV3.findTrendDelta("AVERAGE", "temp", 120, tDone))
+                .thenReturn(Optional.of(-0.08));
+
+        applianceService.powerControl("AC", tDone);
+
+        verify(applianceFacade).toggle(ac, OFF, tDone, "pwr-control", true);
+    }
+
+    @Test
+    void ac_predictivePreOff_cancelsWhenSetpointLoweredOrAcLocked() {
+        Appliance ac = acOn(); // setting 25.0, hystOff 1.0 -> offThreshold 24.0
+        LocalDateTime t0 = LocalDateTime.of(2026, 12, 10, 20, 12, 30);
+        ac.setSetting(24.5); // lowered -> offThreshold 23.5
+        mockAcAvg(ac, 24.05);
+        when(applianceFacade.isAcPreOffActiveFor("pwr-control")).thenReturn(true);
+        when(applianceFacade.isAcPreOffElapsed(t0)).thenReturn(false);
+        when(indicationServiceV3.findTrendDelta("AVERAGE", "temp", 120, t0))
+                .thenReturn(Optional.of(-0.12)); // projected 23.968 >= 23.5 + 0.05
+
+        applianceService.powerControl("AC", t0);
+
+        verify(applianceFacade).cancelAcPreOff(ac);
+        verify(applianceFacade, never()).toggle(eq(ac), eq(OFF), any(), any(), anyBoolean());
+
+        // Locking AC while pre-off is active also cancels pre-off
+        reset(applianceFacade);
+        ac.setLocked(true);
+        ac.setLockedUntilUtc(LocalDateTime.of(9999, 12, 31, 23, 59));
+        when(applianceFacade.isAcPreOffActiveFor("pwr-control")).thenReturn(true);
+
+        applianceService.powerControl("AC", t0.plusSeconds(10));
+
+        verify(applianceFacade).cancelAcPreOff(ac);
+        verify(applianceFacade).sendState(ac);
+        verify(applianceFacade, never()).toggle(eq(ac), any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void ac_alreadyBelowOffThresholdWithoutPreOff_turnsOffImmediately() {
+        Appliance ac = acOn(); // offThreshold 24.0
+        LocalDateTime t0 = LocalDateTime.of(2026, 12, 10, 20, 13, 0);
+        mockAcAvg(ac, 23.90);
+        when(applianceFacade.isAcPreOffActiveFor("pwr-control")).thenReturn(false);
+
+        applianceService.powerControl("AC", t0);
+
+        verify(applianceFacade).toggle(ac, OFF, t0, "pwr-control", true);
+        verify(applianceFacade, never()).initiateAcPreOff(any(), any(), any());
+    }
 }

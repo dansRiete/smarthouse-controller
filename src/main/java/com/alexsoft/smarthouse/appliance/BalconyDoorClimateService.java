@@ -43,7 +43,12 @@ public class BalconyDoorClimateService {
 
     private static final String AC_CODE = "AC";
     private static final String DEH_CODE = "DEH";
+    private static final String RECOVERY_PRE_OFF_SOURCE = "balcony-door-recovery";
     private static final long INDICATION_LOOKBACK_MINUTES = 10;
+    private static final int PRE_OFF_TREND_WINDOW_SECONDS = 120;
+    private static final double PRE_OFF_MAX_AH_DROP = 0.35;
+    private static final double PRE_OFF_MAX_TEMP_DROP = 0.25;
+    private static final double PRE_OFF_CANCEL_AH_MARGIN = 0.05;
 
     public enum Mode {
         NORMAL,
@@ -565,14 +570,41 @@ public class BalconyDoorClimateService {
         }
 
         String exitReason = null;
+        boolean completedPreOff = false;
         if (ac == null || ac.getState() != ON) {
             exitReason = "ac_turned_off";
         } else if (targetAh == null) {
             exitReason = "missing_deh_target";
-        } else if (currentAh != null && currentAh <= targetAh) {
-            exitReason = "humidity_reached";
         } else if (recoveryStart != null && !utc.isBefore(recoveryStart.plusMinutes(MAX_RECOVERY_MINUTES))) {
             exitReason = "max_duration";
+        } else if (currentAh != null) {
+            double projectedAh = projectFallingValue(currentAh, "ah", utc, PRE_OFF_MAX_AH_DROP);
+            Double projectedTemp = currentTemp != null
+                    ? projectFallingValue(currentTemp, "temp", utc, PRE_OFF_MAX_TEMP_DROP)
+                    : null;
+            boolean wouldTurnAcOff = acDoorLock
+                    && ac.getSetting() != null
+                    && ac.getHysteresisOff() != null
+                    && projectedTemp != null
+                    && projectedTemp < ac.getSetting() - ac.getHysteresisOff();
+
+            if (applianceFacade.isAcPreOffActiveFor(RECOVERY_PRE_OFF_SOURCE)) {
+                if (applianceFacade.isAcPreOffElapsed(utc)) {
+                    exitReason = "humidity_reached";
+                    completedPreOff = true;
+                } else if (!wouldTurnAcOff || (currentAh > targetAh && projectedAh > targetAh + PRE_OFF_CANCEL_AH_MARGIN)) {
+                    applianceFacade.cancelAcPreOff(ac);
+                } else {
+                    return;
+                }
+            } else if (currentAh > targetAh && wouldTurnAcOff && projectedAh <= targetAh) {
+                log.info("Balcony door recovery predictive 82s pre-off: ah={}, projectedAh={}, targetAh={}",
+                        String.format("%.2f", currentAh), String.format("%.2f", projectedAh), String.format("%.2f", targetAh));
+                applianceFacade.initiateAcPreOff(ac, utc, RECOVERY_PRE_OFF_SOURCE);
+                return;
+            } else if (currentAh <= targetAh) {
+                exitReason = "humidity_reached";
+            }
         }
 
         if (exitReason != null) {
@@ -581,10 +613,10 @@ public class BalconyDoorClimateService {
                     && ac != null
                     && acDoorLock
                     && ac.getState() == ON
-                    && ac.getSetting() != null
-                    && ac.getHysteresisOff() != null
-                    && currentTemp != null
-                    && currentTemp < ac.getSetting() - ac.getHysteresisOff();
+                    && (completedPreOff || (ac.getSetting() != null
+                        && ac.getHysteresisOff() != null
+                        && currentTemp != null
+                        && currentTemp < ac.getSetting() - ac.getHysteresisOff()));
 
             releaseDoorLocks(ac, deh, utc, acDoorLock, dehDoorLock, acPrevUntil, shouldTurnAcOff);
 
@@ -621,6 +653,8 @@ public class BalconyDoorClimateService {
             }
             if (turnAcOff && ac.getState() == ON) {
                 applianceFacade.toggle(ac, OFF, utc, "balcony-door-recovery-done", true);
+            } else if (applianceFacade.isAcPreOffActiveFor(RECOVERY_PRE_OFF_SOURCE)) {
+                applianceFacade.cancelAcPreOff(ac);
             }
             applianceRepository.save(ac);
         }
@@ -710,6 +744,21 @@ public class BalconyDoorClimateService {
         return indicationServiceV3.findLatestRecent(AVERAGE_LOCATION_ID, "ah", utc.minusMinutes(INDICATION_LOOKBACK_MINUTES))
                 .map(IndicationV3::getValue)
                 .orElse(null);
+    }
+
+    private double projectFallingValue(double currentVal, String measurementType, LocalDateTime utc, double maxDrop) {
+        if (indicationServiceV3 == null || utc == null) {
+            return currentVal;
+        }
+        Optional<Double> deltaOpt = indicationServiceV3.findTrendDelta(
+                AVERAGE_LOCATION_ID, measurementType, PRE_OFF_TREND_WINDOW_SECONDS, utc);
+        if (deltaOpt.isEmpty() || deltaOpt.get() >= 0.0) {
+            return currentVal;
+        }
+        double predictedDrop = (-deltaOpt.get() / PRE_OFF_TREND_WINDOW_SECONDS)
+                * ApplianceFacade.AC_PRE_OFF_DELAY_SECONDS;
+        predictedDrop = Math.min(maxDrop, Math.max(0.0, predictedDrop));
+        return currentVal - predictedDrop;
     }
 
     private Double resolveCurrentTemp(Appliance ac, LocalDateTime utc) {

@@ -181,4 +181,68 @@ class AcConsumptionServiceTest {
         assertThat(saved.get("energy").getValue(), closeTo(deltaKwh, 1e-5));
         assertThat(saved.get("money").getValue(), closeTo(deltaKwh * AcConsumptionService.DEFAULT_FPL_RATE_USD_PER_KWH, 1e-5));
     }
+
+    @Test
+    void preOffSwitchOff_usesOverriddenTailEndWithoutDoubleCounting82SecondTail() {
+        Appliance ac = appliance("AC", ON, 1.55, T0.minusMinutes(5));
+        Appliance fan = appliance("FAN", OFF, 0.20, T0.minusHours(1));
+        when(applianceRepository.findByIdForRead("AC")).thenReturn(Optional.of(ac));
+        when(applianceRepository.findByIdForRead("FAN")).thenReturn(Optional.of(fan));
+
+        service.recordTick(T0);
+        reset(indicationServiceV3);
+
+        // Pre-off started at T0 + 60s; AC flips OFF at T0 + 142s (full 82s already ran while ON)
+        LocalDateTime preOffStart = T0.plusSeconds(60);
+        LocalDateTime switchOffUtc = preOffStart.plusSeconds(82);
+        service.accrueBeforeStateChange(switchOffUtc, ac, null);
+        ac.setState(OFF, switchOffUtc);
+        service.setAcCompressorTailEndUtc(preOffStart.plusSeconds(82));
+        service.recordAfterStateChange(switchOffUtc, ac, null);
+
+        Map<String, IndicationV3> atSwitchOff = captureLastSaved();
+        double expectedRunKwh = 1.55 * (142.0 / 3600.0);
+        assertThat(atSwitchOff.get("power").getValue(), closeTo(0.0, 0.01));
+        assertThat(atSwitchOff.get("energy").getValue(), closeTo(expectedRunKwh, 1e-5));
+        reset(indicationServiceV3);
+
+        // Next tick 98s later: zero extra compressor tail energy
+        service.recordTick(switchOffUtc.plusSeconds(98));
+        Map<String, IndicationV3> afterOff = captureLastSaved();
+        assertThat(afterOff.get("power").getValue(), closeTo(0.0, 0.01));
+        assertThat(afterOff.get("energy").getValue(), closeTo(0.0, 1e-6));
+        assertThat(afterOff.get("money").getValue(), closeTo(0.0, 1e-6));
+    }
+
+    @Test
+    void midPreOffManualSwitchOff_countsOnlyRemainingCompressorTailSeconds() {
+        Appliance ac = appliance("AC", ON, 1.55, T0.minusMinutes(5));
+        Appliance fan = appliance("FAN", OFF, 0.20, T0.minusHours(1));
+        when(applianceRepository.findByIdForRead("AC")).thenReturn(Optional.of(ac));
+        when(applianceRepository.findByIdForRead("FAN")).thenReturn(Optional.of(fan));
+
+        service.recordTick(T0);
+        reset(indicationServiceV3);
+
+        // Pre-off started at T0 + 60s (tail ends T0 + 142s), manual OFF at T0 + 100s (42s left)
+        LocalDateTime preOffStart = T0.plusSeconds(60);
+        LocalDateTime manualOffUtc = T0.plusSeconds(100);
+        service.accrueBeforeStateChange(manualOffUtc, ac, null);
+        ac.setState(OFF, manualOffUtc);
+        service.setAcCompressorTailEndUtc(preOffStart.plusSeconds(82));
+        service.recordAfterStateChange(manualOffUtc, ac, null);
+
+        Map<String, IndicationV3> atManualOff = captureLastSaved();
+        double expectedRunKwh = 1.55 * (100.0 / 3600.0);
+        assertThat(atManualOff.get("power").getValue(), closeTo(1550.0, 0.01));
+        assertThat(atManualOff.get("energy").getValue(), closeTo(expectedRunKwh, 1e-5));
+        reset(indicationServiceV3);
+
+        // Next tick at T0 + 200s -> counts only remaining 42s of compressor tail
+        service.recordTick(T0.plusSeconds(200));
+        Map<String, IndicationV3> afterTail = captureLastSaved();
+        double expectedRemainingTailKwh = 1.55 * (42.0 / 3600.0);
+        assertThat(afterTail.get("power").getValue(), closeTo(0.0, 0.01));
+        assertThat(afterTail.get("energy").getValue(), closeTo(expectedRemainingTailKwh, 1e-5));
+    }
 }

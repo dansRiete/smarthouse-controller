@@ -1,5 +1,6 @@
 package com.alexsoft.smarthouse;
 
+import com.alexsoft.smarthouse.appliance.AcConsumptionService;
 import com.alexsoft.smarthouse.appliance.Appliance;
 import com.alexsoft.smarthouse.appliance.internal.ApplianceGroup;
 import com.alexsoft.smarthouse.appliance.internal.ApplianceRepository;
@@ -21,6 +22,7 @@ import java.time.LocalDateTime;
 
 import static com.alexsoft.smarthouse.appliance.ApplianceState.OFF;
 import static com.alexsoft.smarthouse.appliance.ApplianceState.ON;
+import static com.alexsoft.smarthouse.appliance.ApplianceService.MQTT_SMARTHOUSE_POWER_CONTROL_TOPIC;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.mockito.Mockito.*;
@@ -33,6 +35,7 @@ class ApplianceFacadeTest {
     @Mock IndicationRepositoryV3 indicationRepositoryV3;
     @Mock EventRepository eventRepository;
     @Mock IndicationServiceV3 indicationServiceV3;
+    @Mock AcConsumptionService acConsumptionService;
 
     @InjectMocks ApplianceFacade facade;
 
@@ -172,5 +175,62 @@ class ApplianceFacadeTest {
                 "FAN".equals(ind.getLocationId())
                         && "state".equals(ind.getMeasurementType())
                         && Double.valueOf(1.0).equals(ind.getValue())));
+    }
+
+    @Test
+    void initiateAcPreOff_sendsMqttOffWhileKeepingStateOn_andSendStateReinforcesOff() {
+        Appliance ac = new Appliance();
+        ac.setCode("AC");
+        ac.setState(ON, UTC.minusMinutes(10));
+
+        facade.initiateAcPreOff(ac, UTC, "pwr-control");
+
+        assertThat(ac.getState(), is(ON));
+        assertThat(facade.isAcPreOffActive(), is(true));
+        assertThat(facade.isAcPreOffActiveFor("pwr-control"), is(true));
+        assertThat(facade.isAcPreOffActiveFor("balcony-door-recovery"), is(false));
+        assertThat(facade.isAcPreOffElapsed(UTC.plusSeconds(81)), is(false));
+        assertThat(facade.isAcPreOffElapsed(UTC.plusSeconds(82)), is(true));
+
+        facade.sendState(ac);
+
+        verify(messageSenderService, times(2))
+                .sendMessage(MQTT_SMARTHOUSE_POWER_CONTROL_TOPIC, "{\"device\":\"AC\",\"state\":\"off\"}");
+        verify(indicationServiceV3).save(argThat(ind ->
+                "AC".equals(ind.getLocationId())
+                        && "state".equals(ind.getMeasurementType())
+                        && Double.valueOf(1.0).equals(ind.getValue())));
+    }
+
+    @Test
+    void cancelAcPreOff_clearsStateAndRestoresMqttOn() {
+        Appliance ac = new Appliance();
+        ac.setCode("AC");
+        ac.setState(ON, UTC.minusMinutes(10));
+
+        facade.initiateAcPreOff(ac, UTC, "pwr-control");
+        facade.cancelAcPreOff(ac);
+
+        assertThat(facade.isAcPreOffActive(), is(false));
+        assertThat(facade.isAcPreOffActiveFor("pwr-control"), is(false));
+        verify(messageSenderService)
+                .sendMessage(MQTT_SMARTHOUSE_POWER_CONTROL_TOPIC, "{\"device\":\"AC\",\"state\":\"on\"}");
+    }
+
+    @Test
+    void toggleAcOff_afterPreOff_clearsPreOffAndSetsExactCompressorTailEnd() {
+        Appliance ac = new Appliance();
+        ac.setCode("AC");
+        ac.setState(ON, UTC.minusMinutes(10));
+
+        facade.initiateAcPreOff(ac, UTC, "pwr-control");
+        LocalDateTime offUtc = UTC.plusSeconds(82);
+        facade.toggle(ac, OFF, offUtc, "pwr-control", true);
+
+        assertThat(ac.getState(), is(OFF));
+        assertThat(facade.isAcPreOffActive(), is(false));
+        verify(acConsumptionService).accrueBeforeStateChange(offUtc, ac, null);
+        verify(acConsumptionService).setAcCompressorTailEndUtc(UTC.plusSeconds(82));
+        verify(acConsumptionService).recordAfterStateChange(offUtc, ac, null);
     }
 }

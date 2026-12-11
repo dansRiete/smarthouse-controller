@@ -33,6 +33,9 @@ public class ApplianceService {
     public static final String AVERAGE_LOCATION_ID = "AVERAGE";
     public static final int DEH_QUIET_START_HOUR = 22;
     public static final int DEH_QUIET_END_HOUR = 9;
+    static final int AC_PRE_OFF_TREND_WINDOW_SECONDS = 120;
+    static final double AC_PRE_OFF_MAX_DROP_C = 0.25;
+    static final double AC_PRE_OFF_CANCEL_MARGIN_C = 0.05;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ApplianceService.class);
 
@@ -73,6 +76,10 @@ public class ApplianceService {
                             .publisherId("i7-4770k").value(avgRh).measurementType("rh").build());
                 }
             }
+            if ("AC".equals(appliance.getCode()) && appliance.isLocked()
+                    && applianceFacade.isAcPreOffActiveFor("pwr-control")) {
+                applianceFacade.cancelAcPreOff(appliance);
+            }
             if (!appliance.isLocked() && appliance.getSetting() != null) {
                 if ("DEH".equals(appliance.getCode()) && isDehQuietHours(utc)) {
                     if (appliance.getState() != OFF) {
@@ -85,7 +92,10 @@ public class ApplianceService {
                     boolean blockedByOpenDoor = ("AC".equals(appliance.getCode()) || "DEH".equals(appliance.getCode()))
                             && balconyDoorClimateService != null
                             && balconyDoorClimateService.isDoorOpen();
-                    if (Boolean.TRUE.equals(appliance.getInverted()) ? offCondition : onCondition) {
+                    if ("AC".equals(appliance.getCode()) && !Boolean.TRUE.equals(appliance.getInverted())
+                            && appliance.getState() == ON) {
+                        handleAcCoolingShutoff(appliance, average, offCondition, utc);
+                    } else if (Boolean.TRUE.equals(appliance.getInverted()) ? offCondition : onCondition) {
                         if (blockedByOpenDoor && appliance.getState() != ON) {
                             LOGGER.info("Skipping {} ON because BALCONY_DOOR is open", appliance.getCode());
                         } else {
@@ -105,6 +115,45 @@ public class ApplianceService {
         }
 
         applianceFacade.sendState(appliance);
+    }
+
+    private void handleAcCoolingShutoff(Appliance ac, double average, boolean offCondition, LocalDateTime utc) {
+        double offThreshold = ac.getSetting() - ac.getHysteresisOff();
+        double projectedTemp = projectAcTempAfterPreOff(average, utc);
+
+        if (applianceFacade.isAcPreOffActiveFor("pwr-control")) {
+            if (applianceFacade.isAcPreOffElapsed(utc)) {
+                logPwrControlDecision(ac, OFF, average, utc);
+                applianceFacade.toggle(ac, OFF, utc, "pwr-control", true);
+            } else if (!offCondition && projectedTemp >= offThreshold + AC_PRE_OFF_CANCEL_MARGIN_C) {
+                applianceFacade.cancelAcPreOff(ac);
+            }
+            return;
+        }
+
+        if (offCondition) {
+            logPwrControlDecision(ac, OFF, average, utc);
+            applianceFacade.toggle(ac, OFF, utc, "pwr-control", true);
+        } else if (projectedTemp < offThreshold) {
+            LOGGER.info("AC predictive pre-off: actual={}, projected82s={}, offThreshold={}",
+                    String.format("%.3f", average), String.format("%.3f", projectedTemp), String.format("%.3f", offThreshold));
+            applianceFacade.initiateAcPreOff(ac, utc, "pwr-control");
+        }
+    }
+
+    private double projectAcTempAfterPreOff(double currentAvg, LocalDateTime utc) {
+        if (indicationServiceV3 == null || utc == null) {
+            return currentAvg;
+        }
+        Optional<Double> deltaOpt = indicationServiceV3.findTrendDelta(
+                AVERAGE_LOCATION_ID, "temp", AC_PRE_OFF_TREND_WINDOW_SECONDS, utc);
+        if (deltaOpt.isEmpty() || deltaOpt.get() >= 0.0) {
+            return currentAvg;
+        }
+        double predictedDrop = (-deltaOpt.get() / AC_PRE_OFF_TREND_WINDOW_SECONDS)
+                * ApplianceFacade.AC_PRE_OFF_DELAY_SECONDS;
+        predictedDrop = Math.min(AC_PRE_OFF_MAX_DROP_C, Math.max(0.0, predictedDrop));
+        return currentAvg - predictedDrop;
     }
 
     public static boolean isDehQuietHours(LocalDateTime utc) {

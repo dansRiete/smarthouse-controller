@@ -66,6 +66,16 @@ public class AcConsumptionService {
     private LocalDateTime lastAccountedUtc = null;
     private double pendingEnergyKwh = 0.0;
     private double pendingCostUsd = 0.0;
+    private volatile LocalDateTime acOffTailEndOverrideUtc = null;
+
+    /**
+     * Records the exact timestamp when the ESP8266 compressor off-delay tail ends (e.g., preOffStart + 82s)
+     * so pre-off shutoffs never double-count the 82-second compressor tail. Pass {@code null} to use the
+     * default {@code switchedOff + 82s} calculation.
+     */
+    public void setAcCompressorTailEndUtc(LocalDateTime tailEndUtc) {
+        this.acOffTailEndOverrideUtc = tailEndUtc;
+    }
 
     private volatile double cachedRateUsdPerKwh = DEFAULT_FPL_RATE_USD_PER_KWH;
     private volatile LocalDateTime rateCacheExpiryUtc = LocalDateTime.MIN;
@@ -178,11 +188,13 @@ public class AcConsumptionService {
             acActiveSeconds = totalSeconds;
         } else if (ac != null && ac.getState() == OFF && ac.getSwitchedOff() != null) {
             LocalDateTime tailStart = ac.getSwitchedOff();
-            LocalDateTime tailEnd = tailStart.plusSeconds(COMPRESSOR_OFF_DELAY_SECONDS);
-            LocalDateTime overlapStart = fromUtc.isAfter(tailStart) ? fromUtc : tailStart;
-            LocalDateTime overlapEnd = toUtc.isBefore(tailEnd) ? toUtc : tailEnd;
-            if (overlapEnd.isAfter(overlapStart)) {
-                acActiveSeconds = Duration.between(overlapStart, overlapEnd).toMillis() / 1000.0;
+            LocalDateTime tailEnd = resolveAcTailEndUtc(ac);
+            if (tailEnd != null && tailEnd.isAfter(tailStart)) {
+                LocalDateTime overlapStart = fromUtc.isAfter(tailStart) ? fromUtc : tailStart;
+                LocalDateTime overlapEnd = toUtc.isBefore(tailEnd) ? toUtc : tailEnd;
+                if (overlapEnd.isAfter(overlapStart)) {
+                    acActiveSeconds = Duration.between(overlapStart, overlapEnd).toMillis() / 1000.0;
+                }
             }
         }
 
@@ -200,8 +212,8 @@ public class AcConsumptionService {
             return acKw * 1000.0;
         }
         if (ac != null && ac.getState() == OFF && ac.getSwitchedOff() != null && utc != null) {
-            LocalDateTime tailEnd = ac.getSwitchedOff().plusSeconds(COMPRESSOR_OFF_DELAY_SECONDS);
-            if (!utc.isBefore(ac.getSwitchedOff()) && utc.isBefore(tailEnd)) {
+            LocalDateTime tailEnd = resolveAcTailEndUtc(ac);
+            if (tailEnd != null && !utc.isBefore(ac.getSwitchedOff()) && utc.isBefore(tailEnd)) {
                 return acKw * 1000.0;
             }
         }
@@ -236,6 +248,16 @@ public class AcConsumptionService {
             rateCacheExpiryUtc = utc.plusMinutes(RATE_CACHE_TTL_MINUTES);
         }
         return resolved;
+    }
+
+    private LocalDateTime resolveAcTailEndUtc(Appliance ac) {
+        LocalDateTime override = acOffTailEndOverrideUtc;
+        if (override != null) {
+            return override;
+        }
+        return (ac != null && ac.getSwitchedOff() != null)
+                ? ac.getSwitchedOff().plusSeconds(COMPRESSOR_OFF_DELAY_SECONDS)
+                : null;
     }
 
     private double resolvePowerKw(Appliance appliance, double defaultKw) {

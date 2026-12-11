@@ -25,6 +25,7 @@ import static com.alexsoft.smarthouse.core.util.DateUtils.toLocalDateTime;
 public class ApplianceFacade {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ApplianceFacade.class);
+    public static final long AC_PRE_OFF_DELAY_SECONDS = AcConsumptionService.COMPRESSOR_OFF_DELAY_SECONDS;
 
     private final ApplianceRepository applianceRepository;
     private final MessageSenderService messageSenderService;
@@ -32,18 +33,79 @@ public class ApplianceFacade {
     private final IndicationServiceV3 indicationServiceV3;
     private final AcConsumptionService acConsumptionService;
 
+    private volatile LocalDateTime acPreOffStartedUtc = null;
+    private volatile String acPreOffSource = null;
+
+    public void initiateAcPreOff(Appliance ac, LocalDateTime utc, String source) {
+        if (ac == null || !"AC".equals(ac.getCode()) || ac.getState() != ON || utc == null) {
+            return;
+        }
+        if (acPreOffStartedUtc == null) {
+            acPreOffStartedUtc = utc;
+            acPreOffSource = source;
+            LOGGER.info("AC {}s pre-off started (source={}); sending MQTT AC:off while keeping UI ON",
+                    AC_PRE_OFF_DELAY_SECONDS, source);
+            messageSenderService.sendMessage(MQTT_SMARTHOUSE_POWER_CONTROL_TOPIC, "{\"device\":\"AC\",\"state\":\"off\"}");
+        }
+    }
+
+    public void cancelAcPreOff(Appliance ac) {
+        if (acPreOffStartedUtc == null) {
+            return;
+        }
+        String prevSource = acPreOffSource;
+        acPreOffStartedUtc = null;
+        acPreOffSource = null;
+        LOGGER.info("AC {}s pre-off cancelled (previous source={}); restoring MQTT AC:on",
+                AC_PRE_OFF_DELAY_SECONDS, prevSource);
+        if (ac != null && "AC".equals(ac.getCode()) && ac.getState() == ON) {
+            messageSenderService.sendMessage(MQTT_SMARTHOUSE_POWER_CONTROL_TOPIC, "{\"device\":\"AC\",\"state\":\"on\"}");
+        }
+    }
+
+    public boolean isAcPreOffActive() {
+        return acPreOffStartedUtc != null;
+    }
+
+    public boolean isAcPreOffActiveFor(String source) {
+        return acPreOffStartedUtc != null && source != null && source.equals(acPreOffSource);
+    }
+
+    public boolean isAcPreOffElapsed(LocalDateTime utc) {
+        LocalDateTime started = acPreOffStartedUtc;
+        return started != null && utc != null && !utc.isBefore(started.plusSeconds(AC_PRE_OFF_DELAY_SECONDS));
+    }
+
+    public LocalDateTime getAcPreOffStartedUtc() {
+        return acPreOffStartedUtc;
+    }
+
     public void toggle(Appliance appliance, ApplianceState newState, LocalDateTime utc, String requester, boolean sendMqtt) {
         boolean switched = false;
+        boolean isAc = "AC".equals(appliance.getCode());
+        LocalDateTime preOffStartSnapshot = isAc ? acPreOffStartedUtc : null;
+        if (isAc && preOffStartSnapshot != null) {
+            acPreOffStartedUtc = null;
+            acPreOffSource = null;
+        }
         boolean trackConsumption = acConsumptionService != null
-                && ("AC".equals(appliance.getCode()) || "FAN".equals(appliance.getCode()));
+                && (isAc || "FAN".equals(appliance.getCode()));
         if (newState != appliance.getState()) {
             if (trackConsumption) {
                 acConsumptionService.accrueBeforeStateChange(
                         utc,
-                        "AC".equals(appliance.getCode()) ? appliance : null,
+                        isAc ? appliance : null,
                         "FAN".equals(appliance.getCode()) ? appliance : null);
             }
             appliance.setState(newState, utc);
+            if (trackConsumption && isAc) {
+                if (newState == OFF && preOffStartSnapshot != null) {
+                    acConsumptionService.setAcCompressorTailEndUtc(
+                            preOffStartSnapshot.plusSeconds(AC_PRE_OFF_DELAY_SECONDS));
+                } else {
+                    acConsumptionService.setAcCompressorTailEndUtc(null);
+                }
+            }
             switched = true;
         }
 
@@ -99,8 +161,12 @@ public class ApplianceFacade {
             messageSenderService.sendMessage(appliance.getZigbee2MqttTopic(), "{\"state\": \"%s\"}"
                     .formatted(appliance.getState() == ON ? "on" : "off"));
         } else {
+            boolean acPreOff = "AC".equals(appliance.getCode())
+                    && appliance.getState() == ON
+                    && acPreOffStartedUtc != null;
+            String mqttState = (appliance.getState() == ON && !acPreOff) ? "on" : "off";
             messageSenderService.sendMessage(MQTT_SMARTHOUSE_POWER_CONTROL_TOPIC, "{\"device\":\"%s\",\"state\":\"%s\"}"
-                    .formatted(appliance.getCode(), appliance.getState() == ON ? "on" : "off"));
+                    .formatted(appliance.getCode(), mqttState));
         }
         saveStateIndicationIfNeeded(appliance, getUtc());
     }

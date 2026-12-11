@@ -385,4 +385,77 @@ class BalconyDoorClimateServiceTest {
         assertThat(deh.isLocked(), is(true));
         assertThat(deh.getLockedUntilUtc(), is(T0.plusMinutes(11)));
     }
+
+    @Test
+    void recovery_predictivePreOff_starts82SecondsEarlyThenCompletesAndTurnsAcOff() {
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        service.onDoorContactChanged(false, T0.plusMinutes(5));
+        service.evaluate(T0.plusMinutes(5).plusSeconds(10));
+        assertThat(service.getStatus(T0.plusMinutes(5).plusSeconds(10)).mode(),
+                is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+
+        // Temp already below AC off threshold (23.2 < 23.5); AH slightly above target (10.06 > 10.0)
+        // with falling trend -0.15 / 120s -> projected 82s AH = 9.9575 <= 10.0
+        LocalDateTime tPreOff = T0.plusMinutes(15);
+        ac.setActual(23.2);
+        deh.setActual(10.06);
+        when(indicationServiceV3.findTrendDelta("AVERAGE", "ah", 120, tPreOff))
+                .thenReturn(Optional.of(-0.15));
+
+        service.evaluate(tPreOff);
+
+        verify(applianceFacade).initiateAcPreOff(ac, tPreOff, "balcony-door-recovery");
+        assertThat(service.getStatus(tPreOff).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(ac.getState(), is(ON));
+
+        // Mid-pre-off (40s later): stays in recovery with AC state ON
+        LocalDateTime tMid = tPreOff.plusSeconds(40);
+        when(applianceFacade.isAcPreOffActiveFor("balcony-door-recovery")).thenReturn(true);
+        when(applianceFacade.isAcPreOffElapsed(tMid)).thenReturn(false);
+        when(indicationServiceV3.findTrendDelta("AVERAGE", "ah", 120, tMid))
+                .thenReturn(Optional.of(-0.12));
+
+        service.evaluate(tMid);
+
+        assertThat(service.getStatus(tMid).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(ac.getState(), is(ON));
+        verify(applianceFacade, never()).cancelAcPreOff(ac);
+
+        // 82s elapsed: exits recovery, unlocks DEH, and flips AC to OFF
+        LocalDateTime tDone = tPreOff.plusSeconds(82);
+        when(applianceFacade.isAcPreOffElapsed(tDone)).thenReturn(true);
+        when(indicationServiceV3.findTrendDelta("AVERAGE", "ah", 120, tDone))
+                .thenReturn(Optional.of(-0.10));
+
+        service.evaluate(tDone);
+
+        assertThat(service.getStatus(tDone).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.getState(), is(OFF));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(deh.isLocked(), is(false));
+    }
+
+    @Test
+    void recovery_predictivePreOff_cancelsWhenDehTargetOrAcSetpointLowered() {
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        service.onDoorContactChanged(false, T0.plusMinutes(5));
+        service.evaluate(T0.plusMinutes(5).plusSeconds(10));
+
+        LocalDateTime tCheck = T0.plusMinutes(15);
+        ac.setActual(23.2);
+        deh.setActual(10.06);
+        deh.setSetting(9.5); // lowered target -> projected 9.9575 > 9.5 + 0.05
+        when(applianceFacade.isAcPreOffActiveFor("balcony-door-recovery")).thenReturn(true);
+        when(applianceFacade.isAcPreOffElapsed(tCheck)).thenReturn(false);
+        when(indicationServiceV3.findTrendDelta("AVERAGE", "ah", 120, tCheck))
+                .thenReturn(Optional.of(-0.15));
+
+        service.evaluate(tCheck);
+
+        verify(applianceFacade).cancelAcPreOff(ac);
+        assertThat(service.getStatus(tCheck).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(ac.getState(), is(ON));
+    }
 }
