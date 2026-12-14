@@ -26,6 +26,7 @@
 
   const urlParams = new URLSearchParams(window.location.search);
   const IS_EMBED_SCREENSAVER = urlParams.get('embed') === 'screensaver';
+  const IS_EMBED_DESKTOP = urlParams.get('embed') === 'desktop';
 
   const savedRange = localStorage.getItem('panel.chartRange') || '6h';
   const savedOutRange = localStorage.getItem('panel.outChartRange') || '2d';
@@ -1216,7 +1217,7 @@
   }
 
   function notifyTouchWake(force = false) {
-    if (IS_EMBED_SCREENSAVER) return;
+    if (IS_EMBED_SCREENSAVER || IS_EMBED_DESKTOP) return;
     const now = Date.now();
     state.localWakeUntil = now + 3500;
     setScreensaver(false);
@@ -1477,6 +1478,9 @@
   fetchState();
   if (IS_EMBED_SCREENSAVER) {
     startEmbedScreensaver();
+  } else if (IS_EMBED_DESKTOP) {
+    document.body.classList.add('embed-desktop');
+    applyUiBrightness(1.0);
   } else {
     setInterval(applyPixelShift, PIXEL_SHIFT_MS);
     pollUiBrightness();

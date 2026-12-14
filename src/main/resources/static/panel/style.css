@@ -1312,3 +1312,8 @@ body.embed-screensaver .power-btn { height: 50px; }
 body.embed-screensaver .step-btn-sm,
 body.embed-screensaver .power-btn-sm { height: 42px; }
 body.embed-screensaver .co2-value { font-size: 1.55rem; }
+
+/* Desktop Tray Popover Embed Mode (?embed=desktop) */
+body.embed-desktop #fsBtn {
+  display: none !important;
+}
