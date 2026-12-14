@@ -1144,3 +1144,429 @@ html, body {
   z-index: 60;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
+
+/* Intercom / Voice Messages */
+.icon-btn-mic {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+.icon-btn-mic.has-unread {
+  background: var(--blue-bg);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: var(--blue);
+}
+
+.mic-unread-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.8);
+}
+
+.voice-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: linear-gradient(90deg, rgba(16, 40, 64, 0.96), rgba(14, 24, 42, 0.96));
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 4px 18px rgba(56, 189, 248, 0.14);
+}
+
+.voice-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.voice-play-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: var(--blue);
+  color: #080b12;
+  font-size: 0.85rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.voice-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.voice-banner-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voice-banner-sub {
+  font-size: 0.76rem;
+  color: #93c5fd;
+  white-space: nowrap;
+}
+
+.voice-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.voice-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-elev);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.voice-btn-primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #080b12;
+}
+
+.voice-close-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-elev);
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.intercom-sheet {
+  width: min(560px, 94vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.intercom-recipients {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 8px;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+
+.intercom-recipients::-webkit-scrollbar {
+  display: none;
+}
+
+.intercom-recip-btn {
+  height: 36px;
+  padding: 4px 13px 4px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-elev);
+  color: var(--text-dim);
+  font-size: 0.84rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.intercom-recip-btn:hover {
+  border-color: #3a4a68;
+  color: var(--text);
+}
+
+.intercom-recip-btn.active {
+  background: rgba(37, 99, 235, 0.32);
+  border-color: rgba(96, 165, 250, 0.8);
+  color: #f8fafc;
+  box-shadow: 0 0 14px rgba(37, 99, 235, 0.34);
+}
+
+.intercom-recip-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.intercom-recip-avatar.avatar-c0 { background: #2563eb; }
+.intercom-recip-avatar.avatar-c1 { background: #8b5cf6; }
+.intercom-recip-avatar.avatar-c2 { background: #d97706; }
+.intercom-recip-avatar.avatar-c3 { background: #0d9488; }
+.intercom-recip-avatar.avatar-c4 { background: #e11d48; }
+
+.intercom-recip-unread {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+  flex-shrink: 0;
+}
+
+.intercom-thread {
+  flex: 1;
+  min-height: 180px;
+  max-height: 48vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.intercom-empty {
+  margin: auto;
+  color: var(--text-dim);
+  font-size: 0.88rem;
+  padding: 28px 0;
+  text-align: center;
+}
+
+.vm-bubble {
+  max-width: 84%;
+  padding: 9px 12px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-elev);
+  align-self: flex-start;
+}
+
+.vm-bubble.outbound {
+  align-self: flex-end;
+  background: rgba(20, 44, 68, 0.82);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.vm-bubble.is-playing {
+  border-color: rgba(56, 189, 248, 0.8);
+}
+
+.vm-bubble.is-unread {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.14);
+}
+
+.vm-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 0.72rem;
+}
+
+.vm-sender {
+  font-weight: 700;
+  color: var(--blue);
+}
+
+.vm-bubble.outbound .vm-sender {
+  color: #bae6fd;
+}
+
+.vm-time {
+  color: var(--text-dim);
+}
+
+.vm-player-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vm-play-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: var(--blue);
+  color: #080b12;
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.vm-bubble.outbound .vm-play-btn {
+  background: var(--text);
+}
+
+.vm-wave {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  flex: 1;
+}
+
+.vm-wave-bar {
+  width: 3px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.4);
+  transition: background-color 0.1s linear;
+}
+
+.vm-wave-bar.filled {
+  background: var(--blue);
+}
+
+.vm-dur {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 32px;
+  text-align: right;
+}
+
+.intercom-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.intercom-rec-btn {
+  height: 46px;
+  border-radius: 14px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: var(--blue-bg);
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.intercom-rec-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+}
+
+.intercom-recording-box {
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(34, 18, 24, 0.92);
+  border: 1px solid rgba(239, 68, 68, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.intercom-rec-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.intercom-rec-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.rec-pulse-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--red);
+  animation: recPulse 1s ease-in-out infinite;
+}
+
+@keyframes recPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.85); }
+}
+
+.intercom-rec-target {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+}
+
+.intercom-meter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+}
+
+.intercom-meter-bar {
+  width: 5px;
+  height: 6px;
+  border-radius: 3px;
+  background: #f87171;
+  transition: height 0.08s linear;
+}
+
+.intercom-rec-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.intercom-rec-actions .modal-btn {
+  flex: 1;
+}
+
+.intercom-send-btn {
+  flex: 2 !important;
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #080b12;
+  font-weight: 700;
+}
