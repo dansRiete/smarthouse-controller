@@ -7,6 +7,7 @@ import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
 import com.alexsoft.smarthouse.environment.WeatherForecastService;
+import com.alexsoft.smarthouse.intercom.VoiceMessageService;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -36,6 +37,7 @@ class PanelControllerTest {
   @Mock IndicationServiceV3 indicationServiceV3;
   @Mock BalconyDoorClimateService balconyDoorClimateService;
   @Mock WeatherForecastService weatherForecastService;
+  @Mock VoiceMessageService voiceMessageService;
 
   @InjectMocks PanelController panelController;
 

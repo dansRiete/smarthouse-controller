@@ -10,7 +10,7 @@
   <title>SmartHouse Panel</title>
   <link rel="icon" type="image/png" href="logo.png?v=1">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=36">
+  <link rel="stylesheet" href="style.css?v=37">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -26,10 +26,35 @@
       <div class="topbar-right">
         <button id="outdoorBadge" class="chip chip-muted chip-clickable hidden" type="button" title="View outdoor temp &amp; humidity charts">OUT --°</button>
         <span id="connDot" class="conn-dot conn-pending" title="Connection status"></span>
+        <button id="intercomBtn" class="icon-btn icon-btn-mic" type="button" title="Voice Messages / Intercom" aria-label="Voice Messages">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="12" rx="3"/>
+            <path d="M5 10a7 7 0 0 0 14 0"/>
+            <line x1="12" y1="17" x2="12" y2="21"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+          </svg>
+          <span id="intercomDot" class="mic-unread-dot hidden"></span>
+        </button>
         <button id="unitToggleBtn" class="icon-btn" type="button" title="Toggle °F / °C">°F</button>
         <button id="fsBtn" class="icon-btn" type="button" title="Fullscreen">⛶</button>
       </div>
     </header>
+
+    <!-- Incoming Voice Message Banner -->
+    <div id="voiceBanner" class="voice-banner hidden" role="status" aria-live="polite">
+      <div class="voice-banner-left">
+        <button id="voiceBannerPlayIcon" class="voice-play-circle" type="button" aria-label="Play voice message">▶</button>
+        <div class="voice-banner-copy">
+          <div id="voiceBannerTitle" class="voice-banner-title">Voice Message</div>
+          <div id="voiceBannerSub" class="voice-banner-sub">Tap Play to listen</div>
+        </div>
+      </div>
+      <div class="voice-banner-actions">
+        <button id="voiceBannerPlayBtn" class="voice-btn voice-btn-primary" type="button">▶ Play</button>
+        <button id="voiceBannerReplyBtn" class="voice-btn" type="button">Reply</button>
+        <button id="voiceBannerCloseBtn" class="voice-close-btn" type="button" aria-label="Dismiss">✕</button>
+      </div>
+    </div>
 
     <!-- Main Content Grid (50% AC Left / 25% Dehumidifier Top-Right + 25% CO2 Bottom-Right) -->
     <main id="controlsView" class="main-grid">
@@ -215,6 +240,49 @@
     </div>
   </div>
 
+  <!-- Intercom Voice Messages Modal -->
+  <div id="intercomModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="intercomModalTitle">
+    <div class="modal-sheet intercom-sheet">
+      <div class="modal-header">
+        <div class="modal-title" id="intercomModalTitle">Intercom · Voice Messages</div>
+        <button id="intercomCloseBtn" class="modal-close-btn" type="button" aria-label="Close">×</button>
+      </div>
+
+      <div id="intercomThread" class="intercom-thread">
+        <div class="intercom-empty">No voice messages yet</div>
+      </div>
+
+      <div class="intercom-dock">
+        <div id="intercomRecipients" class="intercom-recipients hidden"></div>
+
+        <button id="intercomRecordBtn" class="intercom-rec-btn" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="12" rx="3"/>
+            <path d="M5 10a7 7 0 0 0 14 0"/>
+            <line x1="12" y1="17" x2="12" y2="21"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+          </svg>
+          <span id="intercomRecordLabel">Tap to Record Voice Message</span>
+        </button>
+
+        <div id="intercomRecordingBox" class="intercom-recording-box hidden">
+          <div class="intercom-rec-header">
+            <div class="intercom-rec-status">
+              <span class="rec-pulse-dot"></span>
+              <span id="intercomRecTimer">Recording… 0:00 / 1:00</span>
+            </div>
+            <span id="intercomRecTarget" class="intercom-rec-target"></span>
+          </div>
+          <div id="intercomMeter" class="intercom-meter" aria-hidden="true"></div>
+          <div class="intercom-rec-actions">
+            <button id="intercomCancelRecBtn" class="modal-btn" type="button">Cancel</button>
+            <button id="intercomSendRecBtn" class="modal-btn intercom-send-btn" type="button">Send Voice Message ↗</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- OLED Ambient Screensaver -->
   <div id="screensaverOverlay" class="screensaver hidden" aria-label="Tap to wake">
     <div id="ssWidget" class="ss-widget">
@@ -226,6 +294,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=36"></script>
+  <script src="app.js?v=37"></script>
 </body>
 </html>

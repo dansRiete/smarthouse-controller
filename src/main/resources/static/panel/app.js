@@ -62,7 +62,22 @@
     ssPos: { x: null, y: null },
     weatherForecast: null,
     weatherFetchedAt: 0,
-    weatherLoading: false
+    weatherLoading: false,
+    intercomOpen: false,
+    intercomMessages: [],
+    intercomRecipients: [],
+    selectedRecipientId: null,
+    intercomDismissedId: null,
+    playingMsgId: null,
+    playingAudio: null,
+    isRecording: false,
+    mediaRecorder: null,
+    mediaStream: null,
+    audioCtx: null,
+    meterRaf: null,
+    recChunks: [],
+    recStartedAt: 0,
+    recTimerInterval: null
   };
 
   const el = {
@@ -76,8 +91,31 @@
     chartsRefreshBtn: document.getElementById('chartsRefreshBtn'),
     outdoorBadge: document.getElementById('outdoorBadge'),
     connDot: document.getElementById('connDot'),
+    intercomBtn: document.getElementById('intercomBtn'),
+    intercomDot: document.getElementById('intercomDot'),
     unitToggleBtn: document.getElementById('unitToggleBtn'),
     fsBtn: document.getElementById('fsBtn'),
+
+    voiceBanner: document.getElementById('voiceBanner'),
+    voiceBannerPlayIcon: document.getElementById('voiceBannerPlayIcon'),
+    voiceBannerTitle: document.getElementById('voiceBannerTitle'),
+    voiceBannerSub: document.getElementById('voiceBannerSub'),
+    voiceBannerPlayBtn: document.getElementById('voiceBannerPlayBtn'),
+    voiceBannerReplyBtn: document.getElementById('voiceBannerReplyBtn'),
+    voiceBannerCloseBtn: document.getElementById('voiceBannerCloseBtn'),
+
+    intercomModal: document.getElementById('intercomModal'),
+    intercomCloseBtn: document.getElementById('intercomCloseBtn'),
+    intercomThread: document.getElementById('intercomThread'),
+    intercomRecipients: document.getElementById('intercomRecipients'),
+    intercomRecordBtn: document.getElementById('intercomRecordBtn'),
+    intercomRecordLabel: document.getElementById('intercomRecordLabel'),
+    intercomRecordingBox: document.getElementById('intercomRecordingBox'),
+    intercomRecTimer: document.getElementById('intercomRecTimer'),
+    intercomRecTarget: document.getElementById('intercomRecTarget'),
+    intercomMeter: document.getElementById('intercomMeter'),
+    intercomCancelRecBtn: document.getElementById('intercomCancelRecBtn'),
+    intercomSendRecBtn: document.getElementById('intercomSendRecBtn'),
 
     acCard: document.getElementById('acCard'),
     acStatusPill: document.getElementById('acStatusPill'),
@@ -645,6 +683,7 @@
 
     renderCo2(rooms);
     renderVentilated(rooms, d.serverTimeUtc);
+    renderIntercomIndicators(d.intercom);
     renderScreensaverData();
 
     // DEH + FAN card (pure % display, AH-backed logic, 5s temporary AH reveal)
@@ -1638,6 +1677,470 @@
     }
     requestAnimationFrame(tick);
   }
+
+  // ── Intercom / Voice Messages ─────────────────────────────────────────────
+
+  const MAX_RECORD_SECONDS = 60;
+  const WAVE_BAR_COUNT = 22;
+  const METER_BAR_COUNT = 28;
+
+  function formatVoiceDuration(sec) {
+    if (sec == null || !Number.isFinite(sec) || sec < 0) return '0:00';
+    const total = Math.round(sec);
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function formatVoiceTimestamp(utcIso) {
+    if (!utcIso) return '';
+    const parsed = parseUtcIso(utcIso);
+    if (!parsed) return '';
+    return parsed.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+
+  function formatVoiceAge(utcIso) {
+    if (!utcIso) return '';
+    const parsed = parseUtcIso(utcIso);
+    if (!parsed) return '';
+    const diffSec = Math.max(0, Math.round((Date.now() - parsed.getTime()) / 1000));
+    if (diffSec < 45) return 'Just now';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    return `${Math.floor(diffSec / 86400)}d ago`;
+  }
+
+  function syncIntercomRecipients(recipients) {
+    if (Array.isArray(recipients)) {
+      state.intercomRecipients = recipients;
+      if (!state.selectedRecipientId || !recipients.some(r => r.id === state.selectedRecipientId)) {
+        state.selectedRecipientId = recipients.length > 0 ? recipients[0].id : null;
+      }
+    }
+    renderIntercomRecipientPicker();
+  }
+
+  function selectedRecipientObj() {
+    if (!state.intercomRecipients.length) return null;
+    return state.intercomRecipients.find(r => r.id === state.selectedRecipientId) || state.intercomRecipients[0];
+  }
+
+  function renderIntercomRecipientPicker() {
+    if (!el.intercomRecipients) return;
+    const list = state.intercomRecipients;
+    if (list.length <= 1) {
+      el.intercomRecipients.classList.add('hidden');
+      el.intercomRecipients.innerHTML = '';
+    } else {
+      el.intercomRecipients.classList.remove('hidden');
+      el.intercomRecipients.innerHTML =
+        `<span class="intercom-recip-lbl">Send to:</span>` +
+        list.map(r => `
+          <button type="button" class="intercom-recip-btn ${r.id === state.selectedRecipientId ? 'active' : ''}" data-recip-id="${escapeHtml(r.id)}">${escapeHtml(r.name)}</button>
+        `).join('');
+      el.intercomRecipients.querySelectorAll('[data-recip-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.selectedRecipientId = btn.getAttribute('data-recip-id');
+          renderIntercomRecipientPicker();
+        });
+      });
+    }
+    const target = selectedRecipientObj();
+    if (el.intercomRecordLabel) {
+      el.intercomRecordLabel.textContent = target
+        ? `Tap to Record for ${target.name}`
+        : 'Tap to Record Voice Message';
+    }
+    if (el.intercomRecTarget) {
+      el.intercomRecTarget.textContent = target ? `To ${target.name} (Telegram)` : 'Saves locally';
+    }
+  }
+
+  function renderIntercomIndicators(intercom) {
+    if (!el.intercomBtn || IS_EMBED_SCREENSAVER) return;
+    if (intercom && Array.isArray(intercom.recipients)) {
+      syncIntercomRecipients(intercom.recipients);
+    }
+    const unread = intercom && intercom.unreadCount ? intercom.unreadCount : 0;
+    const latest = intercom ? intercom.latestUnread : null;
+
+    el.intercomBtn.classList.toggle('has-unread', unread > 0);
+    if (el.intercomDot) {
+      el.intercomDot.classList.toggle('hidden', unread <= 0);
+    }
+
+    if (latest && latest.id !== state.intercomDismissedId && !state.intercomOpen) {
+      const dur = formatVoiceDuration(latest.durationSeconds);
+      const age = formatVoiceAge(latest.createdAtUtc);
+      const isPlaying = state.playingMsgId === latest.id;
+      el.voiceBannerTitle.textContent = `Voice Message from ${latest.sender || 'Telegram'}`;
+      el.voiceBannerSub.textContent = `${dur}${age ? `  ·  ${age}` : ''}  ·  ${isPlaying ? 'Playing…' : 'Tap Play to listen'}`;
+      el.voiceBannerPlayIcon.textContent = isPlaying ? '⏸' : '▶';
+      el.voiceBannerPlayBtn.textContent = isPlaying ? '⏸ Pause' : '▶ Play';
+      el.voiceBanner.dataset.msgId = String(latest.id);
+      el.voiceBanner.dataset.sender = latest.sender || '';
+      el.voiceBanner.classList.remove('hidden');
+    } else {
+      el.voiceBanner.classList.add('hidden');
+    }
+
+    if (state.intercomOpen && unread > 0 && latest && !state.intercomMessages.some(m => m.id === latest.id)) {
+      fetchIntercomMessages();
+    }
+  }
+
+  function stopVoicePlayback() {
+    if (state.playingAudio) {
+      try {
+        state.playingAudio.pause();
+        state.playingAudio.src = '';
+      } catch (_) {}
+      state.playingAudio = null;
+    }
+    state.playingMsgId = null;
+    updatePlaybackUi(0);
+  }
+
+  function updatePlaybackUi(progressFrac) {
+    const playingId = state.playingMsgId;
+    el.intercomThread?.querySelectorAll('.vm-bubble').forEach(bubble => {
+      const id = Number(bubble.dataset.msgId);
+      const active = playingId != null && id === playingId;
+      bubble.classList.toggle('is-playing', active);
+      const btn = bubble.querySelector('.vm-play-btn');
+      if (btn) btn.textContent = active ? '⏸' : '▶';
+      const bars = bubble.querySelectorAll('.vm-wave-bar');
+      const filledCount = active ? Math.round(progressFrac * bars.length) : 0;
+      bars.forEach((bar, idx) => bar.classList.toggle('filled', idx < filledCount));
+    });
+    if (state.data && state.data.intercom) {
+      renderIntercomIndicators(state.data.intercom);
+    }
+  }
+
+  async function markVoicePlayed(id) {
+    try {
+      await fetch(`voice-messages/${id}/played`, { method: 'POST' });
+    } catch (_) {}
+  }
+
+  function playVoiceMessage(id, markAfterPlay = true) {
+    if (state.playingMsgId === id) {
+      stopVoicePlayback();
+      return;
+    }
+    stopVoicePlayback();
+    const audio = new Audio(`voice-messages/${id}/audio?_t=${Date.now()}`);
+    state.playingAudio = audio;
+    state.playingMsgId = id;
+    updatePlaybackUi(0);
+
+    audio.addEventListener('timeupdate', () => {
+      const dur = audio.duration && Number.isFinite(audio.duration) ? audio.duration : 1;
+      updatePlaybackUi(Math.max(0, Math.min(1, audio.currentTime / dur)));
+    });
+    audio.addEventListener('ended', () => {
+      stopVoicePlayback();
+      if (markAfterPlay) {
+        markVoicePlayed(id).then(() => {
+          fetchState();
+          if (state.intercomOpen) fetchIntercomMessages();
+        });
+      }
+    });
+    audio.addEventListener('error', () => {
+      stopVoicePlayback();
+      showToast('Could not play voice message');
+    });
+
+    if (markAfterPlay) {
+      markVoicePlayed(id);
+    }
+    audio.play().catch(() => {
+      stopVoicePlayback();
+      showToast('Tap Play again to allow audio playback');
+    });
+  }
+
+  function buildWaveformBars(seed) {
+    let html = '';
+    for (let i = 0; i < WAVE_BAR_COUNT; i++) {
+      const h = 6 + Math.round(16 * Math.abs(Math.sin(i * 0.72 + (seed % 7) * 1.1)));
+      html += `<span class="vm-wave-bar" style="height:${h}px"></span>`;
+    }
+    return html;
+  }
+
+  function renderIntercomThread() {
+    if (!el.intercomThread) return;
+    const msgs = state.intercomMessages;
+    if (!msgs || msgs.length === 0) {
+      el.intercomThread.innerHTML = `<div class="intercom-empty">No voice messages yet — tap below to record one</div>`;
+      return;
+    }
+    const ordered = [...msgs].reverse();
+    el.intercomThread.innerHTML = ordered.map(m => {
+      const outbound = m.direction === 'FROM_PANEL';
+      const title = outbound
+        ? `${escapeHtml(m.sender || 'Home Panel')}${m.recipient ? ` → ${escapeHtml(m.recipient)}` : ''}`
+        : `${escapeHtml(m.sender || 'Telegram')}`;
+      const unreadCls = !outbound && !m.played ? 'is-unread' : '';
+      const activeCls = state.playingMsgId === m.id ? 'is-playing' : '';
+      return `
+        <div class="vm-bubble ${outbound ? 'outbound' : 'inbound'} ${unreadCls} ${activeCls}" data-msg-id="${m.id}">
+          <div class="vm-meta">
+            <span class="vm-sender">${title}</span>
+            <span class="vm-time">${escapeHtml(formatVoiceTimestamp(m.createdAtUtc))}</span>
+          </div>
+          <div class="vm-player-row">
+            <button class="vm-play-btn" type="button" data-play-id="${m.id}" aria-label="Play">${state.playingMsgId === m.id ? '⏸' : '▶'}</button>
+            <div class="vm-wave">${buildWaveformBars(m.id || 1)}</div>
+            <span class="vm-dur">${formatVoiceDuration(m.durationSeconds)}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    el.intercomThread.querySelectorAll('[data-play-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-play-id'));
+        playVoiceMessage(id, true);
+      });
+    });
+    el.intercomThread.scrollTop = el.intercomThread.scrollHeight;
+  }
+
+  async function fetchIntercomMessages() {
+    try {
+      const resp = await fetch('voice-messages?limit=20', { cache: 'no-store' });
+      if (!resp.ok) return;
+      const body = await resp.json();
+      state.intercomMessages = body.messages || [];
+      syncIntercomRecipients(body.recipients || []);
+      renderIntercomThread();
+    } catch (_) {
+      // ignore transient network error
+    }
+  }
+
+  function openIntercomModal(preselectSenderName = null) {
+    state.intercomOpen = true;
+    el.voiceBanner.classList.add('hidden');
+    el.intercomModal.classList.remove('hidden');
+    if (preselectSenderName && state.intercomRecipients.length > 0) {
+      const match = state.intercomRecipients.find(
+        r => r.name.toLowerCase() === preselectSenderName.toLowerCase()
+      );
+      if (match) {
+        state.selectedRecipientId = match.id;
+      }
+    }
+    renderIntercomRecipientPicker();
+    fetchIntercomMessages();
+  }
+
+  function closeIntercomModal() {
+    if (state.isRecording) {
+      cancelRecording();
+    }
+    state.intercomOpen = false;
+    el.intercomModal.classList.add('hidden');
+    if (state.data && state.data.intercom) {
+      renderIntercomIndicators(state.data.intercom);
+    }
+  }
+
+  function initMeterBars() {
+    if (!el.intercomMeter) return;
+    if (el.intercomMeter.children.length === METER_BAR_COUNT) return;
+    let html = '';
+    for (let i = 0; i < METER_BAR_COUNT; i++) {
+      html += `<span class="intercom-meter-bar"></span>`;
+    }
+    el.intercomMeter.innerHTML = html;
+  }
+
+  function cleanupRecorderMedia() {
+    if (state.recTimerInterval) {
+      clearInterval(state.recTimerInterval);
+      state.recTimerInterval = null;
+    }
+    if (state.meterRaf) {
+      cancelAnimationFrame(state.meterRaf);
+      state.meterRaf = null;
+    }
+    if (state.audioCtx) {
+      try { state.audioCtx.close(); } catch (_) {}
+      state.audioCtx = null;
+    }
+    if (state.mediaStream) {
+      state.mediaStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+      state.mediaStream = null;
+    }
+    state.mediaRecorder = null;
+    state.isRecording = false;
+    el.intercomRecordingBox.classList.add('hidden');
+    el.intercomRecordBtn.classList.remove('hidden');
+  }
+
+  async function startRecording() {
+    if (state.isRecording) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast('Mic requires HTTPS or Chrome unsafely-treat-insecure-origin flag');
+      return;
+    }
+    stopVoicePlayback();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      state.mediaStream = stream;
+      state.recChunks = [];
+
+      const candidates = [
+        'audio/ogg;codecs=opus',
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4'
+      ];
+      const mimeType = (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported)
+        ? (candidates.find(c => MediaRecorder.isTypeSupported(c)) || '')
+        : '';
+
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      state.mediaRecorder = recorder;
+      state.isRecording = true;
+      state.recStartedAt = Date.now();
+
+      recorder.ondataavailable = e => {
+        if (e.data && e.data.size > 0) {
+          state.recChunks.push(e.data);
+        }
+      };
+
+      initMeterBars();
+      el.intercomRecordBtn.classList.add('hidden');
+      el.intercomRecordingBox.classList.remove('hidden');
+      el.intercomRecTimer.textContent = `Recording… 0:00 / 1:00`;
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          state.audioCtx = ctx;
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          src.connect(analyser);
+          const dataArr = new Uint8Array(analyser.frequencyBinCount);
+          const bars = el.intercomMeter.querySelectorAll('.intercom-meter-bar');
+          const drawMeter = () => {
+            if (!state.isRecording) return;
+            analyser.getByteFrequencyData(dataArr);
+            bars.forEach((bar, i) => {
+              const v = dataArr[i % dataArr.length] || 0;
+              const h = 5 + Math.round((v / 255) * 23);
+              bar.style.height = `${h}px`;
+            });
+            state.meterRaf = requestAnimationFrame(drawMeter);
+          };
+          drawMeter();
+        }
+      } catch (_) {}
+
+      state.recTimerInterval = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - state.recStartedAt) / 1000);
+        el.intercomRecTimer.textContent = `Recording… ${formatVoiceDuration(elapsed)} / 1:00`;
+        if (elapsed >= MAX_RECORD_SECONDS) {
+          sendRecording();
+        }
+      }, 250);
+
+      recorder.start(250);
+    } catch (err) {
+      cleanupRecorderMedia();
+      showToast(`Mic error: ${err && err.message ? err.message : 'permission denied'}`);
+    }
+  }
+
+  function cancelRecording() {
+    const rec = state.mediaRecorder;
+    if (rec && rec.state !== 'inactive') {
+      rec.onstop = null;
+      try { rec.stop(); } catch (_) {}
+    }
+    state.recChunks = [];
+    cleanupRecorderMedia();
+  }
+
+  function sendRecording() {
+    const rec = state.mediaRecorder;
+    if (!rec || !state.isRecording) return;
+    const durationSec = Math.max(1, Math.round((Date.now() - state.recStartedAt) / 1000));
+    const mime = rec.mimeType || 'audio/webm';
+    const recipient = selectedRecipientObj();
+
+    rec.onstop = async () => {
+      const chunks = state.recChunks;
+      state.recChunks = [];
+      cleanupRecorderMedia();
+      if (!chunks.length) return;
+      const blob = new Blob(chunks, { type: mime });
+      const fd = new FormData();
+      const ext = mime.includes('ogg') ? 'ogg' : (mime.includes('mp4') ? 'm4a' : 'webm');
+      fd.append('audio', blob, `voice.${ext}`);
+      fd.append('durationSeconds', String(durationSec));
+      fd.append('sender', 'Home Panel');
+      if (recipient) {
+        fd.append('recipientId', recipient.id);
+      }
+      try {
+        showToast(recipient ? `Sending to ${recipient.name}…` : 'Saving voice message…');
+        const resp = await fetch('voice-messages', { method: 'POST', body: fd });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        showToast(recipient ? `Sent to ${recipient.name}` : 'Voice message saved');
+        await fetchIntercomMessages();
+        fetchState();
+      } catch (e) {
+        showToast(`Failed to send: ${e.message}`);
+      }
+    };
+
+    try {
+      rec.stop();
+    } catch (_) {
+      cleanupRecorderMedia();
+    }
+  }
+
+  el.intercomBtn?.addEventListener('click', () => openIntercomModal());
+  el.intercomCloseBtn?.addEventListener('click', closeIntercomModal);
+  el.intercomModal?.addEventListener('click', e => {
+    if (e.target === el.intercomModal) closeIntercomModal();
+  });
+  el.intercomRecordBtn?.addEventListener('click', startRecording);
+  el.intercomCancelRecBtn?.addEventListener('click', cancelRecording);
+  el.intercomSendRecBtn?.addEventListener('click', sendRecording);
+
+  const playBannerHandler = () => {
+    const id = Number(el.voiceBanner.dataset.msgId);
+    if (id) playVoiceMessage(id, true);
+  };
+  el.voiceBannerPlayIcon?.addEventListener('click', playBannerHandler);
+  el.voiceBannerPlayBtn?.addEventListener('click', playBannerHandler);
+  el.voiceBannerReplyBtn?.addEventListener('click', () => {
+    const id = Number(el.voiceBanner.dataset.msgId);
+    const sender = el.voiceBanner.dataset.sender || null;
+    if (id) markVoicePlayed(id).then(fetchState);
+    openIntercomModal(sender);
+  });
+  el.voiceBannerCloseBtn?.addEventListener('click', () => {
+    const id = Number(el.voiceBanner.dataset.msgId);
+    if (id) {
+      state.intercomDismissedId = id;
+      stopVoicePlayback();
+      markVoicePlayed(id).then(fetchState);
+    }
+    el.voiceBanner.classList.add('hidden');
+  });
 
   // Init
   updateClock();

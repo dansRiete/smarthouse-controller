@@ -8,6 +8,7 @@ import com.alexsoft.smarthouse.core.util.TempUtils;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
 import com.alexsoft.smarthouse.environment.WeatherForecastService;
+import com.alexsoft.smarthouse.intercom.VoiceMessageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,6 +48,7 @@ public class PanelController {
     private final IndicationServiceV3 indicationServiceV3;
     private final BalconyDoorClimateService balconyDoorClimateService;
     private final WeatherForecastService weatherForecastService;
+    private final VoiceMessageService voiceMessageService;
     private final TempUtils tempUtils = new TempUtils();
 
     @GetMapping("/state")
@@ -100,6 +102,7 @@ public class PanelController {
 
         OutdoorReadingView outdoor = buildOutdoorReading(utc);
         WeatherSummaryView weather = buildWeatherSummary();
+        VoiceMessageService.IntercomSummary intercom = voiceMessageService != null ? voiceMessageService.getSummary() : null;
         Double dehPowerWatts = resolveDehPowerWatts(deh, utc);
         boolean dehBucketFullSuspected = isDehBucketFullSuspected(deh, dehPowerWatts, utc);
         BalconyDoorView balconyDoor = buildBalconyDoorView(utc);
@@ -113,7 +116,8 @@ public class PanelController {
                 dehPowerWatts,
                 dehBucketFullSuspected,
                 balconyDoor,
-                weather
+                weather,
+                intercom
         );
     }
 
@@ -335,7 +339,8 @@ public class PanelController {
             Double dehPowerWatts,
             boolean dehBucketFullSuspected,
             BalconyDoorView balconyDoor,
-            WeatherSummaryView weather
+            WeatherSummaryView weather,
+            VoiceMessageService.IntercomSummary intercom
     ) {
     }
 
