@@ -1334,3 +1334,64 @@ body.embed-screensaver .co2-value { font-size: 1.55rem; }
 body.embed-desktop #fsBtn {
   display: none !important;
 }
+
+body.embed-desktop .panel-root {
+  padding: 10px 14px 12px;
+  gap: 8px;
+}
+
+body.embed-desktop .topbar {
+  min-height: 36px;
+}
+
+body.embed-desktop .brand-logo {
+  width: 38px;
+  height: 38px;
+}
+
+body.embed-desktop .clock-time {
+  font-size: 1.2rem;
+}
+
+body.embed-desktop .clock-date {
+  font-size: 0.82rem;
+}
+
+body.embed-desktop .chip {
+  font-size: 0.8rem;
+  padding: 3px 9px;
+}
+
+body.embed-desktop .card {
+  padding: 11px 14px;
+}
+
+body.embed-desktop .temp-hero {
+  font-size: 4.9rem;
+}
+
+body.embed-desktop .temp-hero-unit {
+  font-size: 1.85rem;
+}
+
+body.embed-desktop .metric-big {
+  font-size: 2.9rem;
+}
+
+body.embed-desktop .metric-unit {
+  font-size: 1.2rem;
+}
+
+body.embed-desktop .step-btn,
+body.embed-desktop .power-btn {
+  height: 44px;
+}
+
+body.embed-desktop .step-btn-sm,
+body.embed-desktop .power-btn-sm {
+  height: 38px;
+}
+
+body.embed-desktop .co2-value {
+  font-size: 1.45rem;
+}
