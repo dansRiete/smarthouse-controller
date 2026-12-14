@@ -1905,32 +1905,96 @@ body.embed-desktop .wx-day-row {
 .intercom-recipients {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 8px;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
 }
 
-.intercom-recip-lbl {
-  font-size: 0.74rem;
-  color: var(--text-dim);
-  margin-right: 2px;
+.intercom-recipients::-webkit-scrollbar {
+  display: none;
 }
 
 .intercom-recip-btn {
-  height: 28px;
-  padding: 0 12px;
+  height: 36px;
+  padding: 4px 13px 4px 5px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-elev);
   color: var(--text-dim);
-  font-size: 0.78rem;
+  font-size: 0.84rem;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.intercom-recip-btn:active {
+  transform: scale(0.97);
 }
 
 .intercom-recip-btn.active {
-  background: var(--blue-bg);
-  border-color: rgba(56, 189, 248, 0.65);
-  color: var(--blue);
+  background: rgba(37, 99, 235, 0.32);
+  border-color: rgba(96, 165, 250, 0.8);
+  color: #f8fafc;
+  box-shadow: 0 0 14px rgba(37, 99, 235, 0.34);
+}
+
+.intercom-recip-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.intercom-recip-avatar.avatar-c0 { background: #2563eb; }
+.intercom-recip-avatar.avatar-c1 { background: #8b5cf6; }
+.intercom-recip-avatar.avatar-c2 { background: #d97706; }
+.intercom-recip-avatar.avatar-c3 { background: #0d9488; }
+.intercom-recip-avatar.avatar-c4 { background: #e11d48; }
+
+.intercom-recip-unread {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+  flex-shrink: 0;
+}
+
+@media (max-height: 460px) {
+  .intercom-sheet {
+    gap: 8px;
+    padding: 12px 14px;
+  }
+  .intercom-recipients {
+    padding: 0 0 6px;
+    gap: 6px;
+  }
+  .intercom-recip-btn {
+    height: 32px;
+    padding: 3px 11px 3px 4px;
+    font-size: 0.8rem;
+    gap: 7px;
+  }
+  .intercom-recip-avatar {
+    width: 24px;
+    height: 24px;
+    font-size: 0.74rem;
+  }
+  .intercom-rec-btn {
+    height: 42px;
+  }
 }
 
 .intercom-rec-btn {

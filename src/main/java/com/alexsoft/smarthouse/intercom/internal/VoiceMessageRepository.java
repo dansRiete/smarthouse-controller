@@ -47,7 +47,20 @@ public interface VoiceMessageRepository extends JpaRepository<VoiceMessage, Long
             Pageable pageable
     );
 
+    interface SenderUnreadCount {
+        String getSender();
+        long getUnreadCount();
+    }
+
     long countByDirectionAndPlayedFalse(VoiceMessage.Direction direction);
+
+    @Query("""
+            SELECT LOWER(v.sender) AS sender, COUNT(v) AS unreadCount
+            FROM VoiceMessage v
+            WHERE v.direction = :direction AND v.played = false
+            GROUP BY LOWER(v.sender)
+            """)
+    List<SenderUnreadCount> countUnplayedBySender(@Param("direction") VoiceMessage.Direction direction);
 
     boolean existsByTelegramChatIdAndTelegramMessageId(String telegramChatId, Long telegramMessageId);
 

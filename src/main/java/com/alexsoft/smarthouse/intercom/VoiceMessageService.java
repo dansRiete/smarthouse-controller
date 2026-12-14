@@ -12,8 +12,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
@@ -31,8 +34,26 @@ public class VoiceMessageService {
     private final TelegramVoiceBridgeService telegramBridge;
 
     public List<RecipientView> getRecipients() {
-        return telegramBridge.getRecipients().stream()
-                .map(r -> new RecipientView(r.id(), r.name()))
+        List<TelegramVoiceBridgeService.TelegramRecipient> configured = telegramBridge.getRecipients();
+        if (configured.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, Long> unreadBySender = new HashMap<>();
+        List<VoiceMessageRepository.SenderUnreadCount> rows =
+                voiceMessageRepository.countUnplayedBySender(VoiceMessage.Direction.FROM_TELEGRAM);
+        if (rows != null) {
+            for (VoiceMessageRepository.SenderUnreadCount row : rows) {
+                if (row.getSender() != null) {
+                    unreadBySender.put(row.getSender().toLowerCase(Locale.US), row.getUnreadCount());
+                }
+            }
+        }
+        return configured.stream()
+                .map(r -> new RecipientView(
+                        r.id(),
+                        r.name(),
+                        unreadBySender.getOrDefault(r.name().toLowerCase(Locale.US), 0L)
+                ))
                 .toList();
     }
 
@@ -41,7 +62,7 @@ public class VoiceMessageService {
     }
 
     public List<VoiceMessageSummary> listRecent(int limit) {
-        int safeLimit = Math.max(1, Math.min(50, limit > 0 ? limit : DEFAULT_RECENT_LIMIT));
+        int safeLimit = Math.max(1, Math.min(100, limit > 0 ? limit : DEFAULT_RECENT_LIMIT));
         return voiceMessageRepository.findRecentMetadata(PageRequest.of(0, safeLimit)).stream()
                 .map(this::toSummary)
                 .toList();
@@ -177,7 +198,7 @@ public class VoiceMessageService {
         return base.isEmpty() ? "audio/webm" : base;
     }
 
-    public record RecipientView(String id, String name) {
+    public record RecipientView(String id, String name, long unreadCount) {
     }
 
     public record VoiceMessageSummary(

@@ -1737,23 +1737,44 @@
     return state.intercomRecipients.find(r => r.id === state.selectedRecipientId) || state.intercomRecipients[0];
   }
 
+  function recipientUnreadCount(recip) {
+    if (!recip) return 0;
+    const key = (recip.name || '').toLowerCase();
+    const localUnread = (state.intercomMessages || []).filter(
+      m => m.direction === 'FROM_TELEGRAM' && !m.played && (m.sender || '').toLowerCase() === key
+    ).length;
+    const serverUnread = typeof recip.unreadCount === 'number' ? recip.unreadCount : 0;
+    return Math.max(localUnread, serverUnread);
+  }
+
   function renderIntercomRecipientPicker() {
     if (!el.intercomRecipients) return;
     const list = state.intercomRecipients;
-    if (list.length <= 1) {
+    if (list.length === 0) {
       el.intercomRecipients.classList.add('hidden');
       el.intercomRecipients.innerHTML = '';
     } else {
       el.intercomRecipients.classList.remove('hidden');
-      el.intercomRecipients.innerHTML =
-        `<span class="intercom-recip-lbl">Send to:</span>` +
-        list.map(r => `
-          <button type="button" class="intercom-recip-btn ${r.id === state.selectedRecipientId ? 'active' : ''}" data-recip-id="${escapeHtml(r.id)}">${escapeHtml(r.name)}</button>
-        `).join('');
+      el.intercomRecipients.innerHTML = list.map((r, idx) => {
+        const active = r.id === state.selectedRecipientId;
+        const initial = ((r.name || '?').trim().charAt(0) || '?').toUpperCase();
+        const unread = recipientUnreadCount(r);
+        return `
+          <button type="button" role="tab" aria-selected="${active ? 'true' : 'false'}" class="intercom-recip-btn ${active ? 'active' : ''}" data-recip-id="${escapeHtml(r.id)}">
+            <span class="intercom-recip-avatar avatar-c${idx % 5}">${escapeHtml(initial)}</span>
+            <span class="intercom-recip-name">${escapeHtml(r.name)}</span>
+            ${unread > 0 ? `<span class="intercom-recip-unread" aria-label="${unread} unread"></span>` : ''}
+          </button>
+        `;
+      }).join('');
       el.intercomRecipients.querySelectorAll('[data-recip-id]').forEach(btn => {
         btn.addEventListener('click', () => {
-          state.selectedRecipientId = btn.getAttribute('data-recip-id');
+          if (state.isRecording) return;
+          const nextId = btn.getAttribute('data-recip-id');
+          if (nextId === state.selectedRecipientId) return;
+          state.selectedRecipientId = nextId;
           renderIntercomRecipientPicker();
+          renderIntercomThread();
         });
       });
     }
@@ -1866,7 +1887,12 @@
     });
 
     if (markAfterPlay) {
-      markVoicePlayed(id);
+      const localMsg = (state.intercomMessages || []).find(m => m.id === id);
+      if (localMsg && !localMsg.played) {
+        localMsg.played = true;
+        renderIntercomRecipientPicker();
+      }
+      markVoicePlayed(id).then(() => fetchState());
     }
     audio.play().catch(() => {
       stopVoicePlayback();
@@ -1883,11 +1909,27 @@
     return html;
   }
 
+  function filterMessagesForRecipient(msgs, target) {
+    if (!target || !msgs || msgs.length === 0) return msgs || [];
+    const targetName = (target.name || '').toLowerCase();
+    const soleRecipient = state.intercomRecipients.length === 1;
+    return msgs.filter(m => {
+      if (m.direction === 'FROM_PANEL') {
+        const rec = (m.recipient || '').toLowerCase();
+        return rec === targetName || (soleRecipient && (rec === '' || rec === 'home'));
+      }
+      const snd = (m.sender || '').toLowerCase();
+      return snd === targetName;
+    });
+  }
+
   function renderIntercomThread() {
     if (!el.intercomThread) return;
-    const msgs = state.intercomMessages;
+    const target = selectedRecipientObj();
+    const msgs = filterMessagesForRecipient(state.intercomMessages, target);
     if (!msgs || msgs.length === 0) {
-      el.intercomThread.innerHTML = `<div class="intercom-empty">No voice messages yet — tap below to record one</div>`;
+      const who = target ? ` with ${escapeHtml(target.name)}` : '';
+      el.intercomThread.innerHTML = `<div class="intercom-empty">No voice messages${who} yet — tap below to record one</div>`;
       return;
     }
     const ordered = [...msgs].reverse();
@@ -1924,7 +1966,7 @@
 
   async function fetchIntercomMessages() {
     try {
-      const resp = await fetch('voice-messages?limit=20', { cache: 'no-store' });
+      const resp = await fetch('voice-messages?limit=50', { cache: 'no-store' });
       if (!resp.ok) return;
       const body = await resp.json();
       state.intercomMessages = body.messages || [];
@@ -1945,6 +1987,17 @@
       );
       if (match) {
         state.selectedRecipientId = match.id;
+      }
+    } else if (state.intercomRecipients.length > 1) {
+      const current = selectedRecipientObj();
+      if (!current || recipientUnreadCount(current) === 0) {
+        const latestSender = state.data?.intercom?.latestUnread?.sender;
+        const unreadMatch = (latestSender && state.intercomRecipients.find(
+          r => r.name.toLowerCase() === latestSender.toLowerCase()
+        )) || state.intercomRecipients.find(r => recipientUnreadCount(r) > 0);
+        if (unreadMatch) {
+          state.selectedRecipientId = unreadMatch.id;
+        }
       }
     }
     renderIntercomRecipientPicker();

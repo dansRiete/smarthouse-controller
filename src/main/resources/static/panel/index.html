@@ -10,7 +10,7 @@
   <title>SmartHouse Panel</title>
   <link rel="icon" type="image/png" href="logo.png?v=1">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=37">
+  <link rel="stylesheet" href="style.css?v=38">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -248,13 +248,13 @@
         <button id="intercomCloseBtn" class="modal-close-btn" type="button" aria-label="Close">×</button>
       </div>
 
+      <div id="intercomRecipients" class="intercom-recipients hidden" role="tablist" aria-label="Voice message recipients"></div>
+
       <div id="intercomThread" class="intercom-thread">
         <div class="intercom-empty">No voice messages yet</div>
       </div>
 
       <div class="intercom-dock">
-        <div id="intercomRecipients" class="intercom-recipients hidden"></div>
-
         <button id="intercomRecordBtn" class="intercom-rec-btn" type="button">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="9" y="2" width="6" height="12" rx="3"/>
@@ -294,6 +294,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=40"></script>
+  <script src="app.js?v=41"></script>
 </body>
 </html>
