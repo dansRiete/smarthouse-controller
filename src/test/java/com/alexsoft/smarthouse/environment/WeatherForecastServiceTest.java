@@ -1,0 +1,116 @@
+package com.alexsoft.smarthouse.environment;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.web.client.RestTemplate;
+
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class WeatherForecastServiceTest {
+
+    @Mock
+    RestTemplate restTemplate;
+
+    private static final String SAMPLE_OPEN_METEO_JSON = """
+            {
+              "current": {
+                "time": "2026-12-13T22:30",
+                "temperature_2m": 24.6,
+                "apparent_temperature": 25.1,
+                "relative_humidity_2m": 82,
+                "is_day": 0,
+                "weather_code": 2,
+                "wind_speed_10m": 11.4,
+                "wind_direction_10m": 135
+              },
+              "hourly": {
+                "time": [
+                  "2026-12-13T21:00", "2026-12-13T22:00", "2026-12-13T23:00",
+                  "2026-12-14T00:00", "2026-12-14T01:00", "2026-12-14T02:00",
+                  "2026-12-14T03:00", "2026-12-14T04:00", "2026-12-14T05:00",
+                  "2026-12-14T06:00", "2026-12-14T07:00", "2026-12-14T08:00",
+                  "2026-12-14T09:00", "2026-12-14T10:00", "2026-12-14T11:00",
+                  "2026-12-14T12:00", "2026-12-14T13:00", "2026-12-14T14:00"
+                ],
+                "temperature_2m": [25.0, 24.6, 24.2, 23.8, 23.5, 23.2, 22.9, 22.6, 22.4, 22.2, 22.5, 23.4, 24.8, 26.0, 26.8, 27.2, 27.5, 27.4],
+                "precipitation_probability": [10, 15, 20, 25, 30, 35, 40, 45, 50, 35, 20, 15, 10, 10, 15, 20, 25, 20],
+                "weather_code": [2, 2, 3, 3, 3, 61, 61, 61, 80, 3, 2, 1, 1, 0, 0, 2, 2, 2],
+                "is_day": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]
+              },
+              "daily": {
+                "time": ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"],
+                "weather_code": [2, 61, 81, 0, 3, 1],
+                "temperature_2m_max": [26.9, 27.7, 27.3, 23.6, 23.1, 24.0],
+                "temperature_2m_min": [23.0, 22.2, 18.8, 14.9, 20.3, 21.0],
+                "precipitation_probability_max": [21, 55, 81, 5, 40, 10],
+                "uv_index_max": [4.6, 4.5, 2.6, 5.1, 3.1, 4.9],
+                "sunrise": ["2026-12-13T06:58", "2026-12-14T06:59", "2026-12-15T06:59", "2026-12-16T07:00", "2026-12-17T07:00", "2026-12-18T07:01"],
+                "sunset": ["2026-12-13T17:30", "2026-12-14T17:31", "2026-12-15T17:31", "2026-12-16T17:32", "2026-12-17T17:32", "2026-12-18T17:33"]
+              }
+            }
+            """;
+
+    @Test
+    void parseOpenMeteoResponse_mapsCurrentHourlyAndFiveDayForecast() throws Exception {
+        WeatherForecastService service = new WeatherForecastService(
+                restTemplate, new ObjectMapper(), 26.0112, -80.1495, "America/New_York", "https://api.open-meteo.com/v1/forecast");
+
+        LocalDateTime fetchedUtc = LocalDateTime.of(2026, 12, 14, 3, 30);
+        var snap = service.parseOpenMeteoResponse(SAMPLE_OPEN_METEO_JSON, fetchedUtc, ZoneId.of("America/New_York"));
+
+        assertThat(snap, is(notNullValue()));
+        assertThat(snap.current().tempC(), is(24.6));
+        assertThat(snap.current().feelsLikeC(), is(25.1));
+        assertThat(snap.current().condition(), is("Partly Cloudy"));
+        assertThat(snap.current().icon(), is("partly-night"));
+        assertThat(snap.current().todayIcon(), is("partly"));
+        assertThat(snap.current().windDir(), is("SE"));
+        assertThat(snap.current().uvMax(), is(4.6));
+        assertThat(snap.current().sunrise(), is("6:58 AM"));
+        assertThat(snap.current().sunset(), is("5:30 PM"));
+
+        assertThat(snap.hourly(), hasSize(6));
+        assertThat(snap.hourly().get(0).label(), is("Now"));
+        assertThat(snap.hourly().get(0).tempC(), is(24.6));
+        assertThat(snap.hourly().get(1).label(), is("1a"));
+        assertThat(snap.hourly().get(2).label(), is("4a"));
+        assertThat(snap.hourly().get(2).icon(), is("rain"));
+
+        assertThat(snap.daily(), hasSize(5));
+        assertThat(snap.daily().get(0).dayLabel(), is("Today"));
+        assertThat(snap.daily().get(1).dayLabel(), is("Mon"));
+        assertThat(snap.daily().get(2).rainProb(), is(81));
+        assertThat(snap.daily().get(3).icon(), is("sun"));
+    }
+
+    @Test
+    void refreshForecast_cachesParsedSnapshotAndKeepsCacheOnError() {
+        when(restTemplate.getForObject(anyString(), eq(String.class)))
+                .thenReturn(SAMPLE_OPEN_METEO_JSON)
+                .thenThrow(new RuntimeException("network timeout"));
+
+        WeatherForecastService service = new WeatherForecastService(
+                restTemplate, new ObjectMapper(), 26.0112, -80.1495, "America/New_York", "https://api.open-meteo.com/v1/forecast");
+
+        service.refreshForecast();
+        assertThat(service.getLatestForecast().isPresent(), is(true));
+        assertThat(service.getLatestForecast().get().current().condition(), is("Partly Cloudy"));
+
+        // Second refresh fails -> previously cached snapshot stays intact
+        service.refreshForecast();
+        assertThat(service.getLatestForecast().isPresent(), is(true));
+    }
+}

@@ -59,7 +59,10 @@
     localWakeUntil: 0,
     screensaverActive: false,
     screensaverMoveTimer: null,
-    ssPos: { x: null, y: null }
+    ssPos: { x: null, y: null },
+    weatherForecast: null,
+    weatherFetchedAt: 0,
+    weatherLoading: false
   };
 
   const el = {
@@ -536,7 +539,7 @@
 
     el.unitToggleBtn.textContent = tempUnit();
 
-    // Outdoor badge: OUT 80°F (27°C) · 75% (21mg/m³) — integer outdoor temps
+    // Outdoor badge (P1): [svg] OUT 80°F (27°C) · 75% (21mg/m³)
     if (d.outdoor && d.outdoor.temp != null) {
       const fStr = Math.round(cToF(d.outdoor.temp));
       const cStr = Math.round(d.outdoor.temp);
@@ -549,7 +552,14 @@
       } else if (d.outdoor.ah != null) {
         humHtml = ` <span class="chip-sep">·</span> <span class="chip-dim">${Math.round(d.outdoor.ah)}mg/m³</span>`;
       }
-      el.outdoorBadge.innerHTML = `<span class="chip-dim">OUT</span> <span class="chip-hi">${fStr}°F</span> <span class="chip-dim">(${cStr}°C)</span>${humHtml}`;
+      const wxIconHtml = d.weather && d.weather.icon
+        ? `<span class="chip-wx-icon" aria-hidden="true">${weatherSvg(d.weather.icon, 18)}</span>`
+        : '';
+      el.outdoorBadge.innerHTML = `${wxIconHtml}<span class="chip-dim">OUT</span> <span class="chip-hi">${fStr}°F</span> <span class="chip-dim">(${cStr}°C)</span>${humHtml}`;
+      if (d.weather && d.weather.condition) {
+        const rainTxt = d.weather.todayRainProb != null ? ` · Rain ${d.weather.todayRainProb}%` : '';
+        el.outdoorBadge.title = `${d.weather.condition}${rainTxt} — Click for weather & outdoor chart`;
+      }
       el.outdoorBadge.classList.remove('hidden');
     } else {
       el.outdoorBadge.classList.add('hidden');
@@ -1015,6 +1025,148 @@
       .replace(/"/g, '&quot;');
   }
 
+  function weatherSvg(icon, size = 20) {
+    const s = size;
+    switch (icon) {
+      case 'sun':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4.5" fill="#fbbf24"/><g stroke="#fbbf24" stroke-width="2" stroke-linecap="round"><line x1="12" y1="2.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21.5" y2="12"/><line x1="5.3" y1="5.3" x2="7.1" y2="7.1"/><line x1="16.9" y1="16.9" x2="18.7" y2="18.7"/><line x1="18.7" y1="5.3" x2="16.9" y2="7.1"/><line x1="7.1" y1="16.9" x2="5.3" y2="18.7"/></g></svg>`;
+      case 'night':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z" fill="#facc15"/></svg>`;
+      case 'partly':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><circle cx="9.2" cy="9.2" r="3.6" fill="#fbbf24"/><g stroke="#fbbf24" stroke-width="1.6" stroke-linecap="round"><line x1="9.2" y1="3" x2="9.2" y2="4.4"/><line x1="3" y1="9.2" x2="4.4" y2="9.2"/><line x1="4.8" y1="4.8" x2="5.8" y2="5.8"/><line x1="13.6" y1="4.8" x2="12.6" y2="5.8"/></g><path d="M8.5 19h9.2a3.3 3.3 0 0 0 .4-6.58A4.8 4.8 0 0 0 8.8 11.4a3.6 3.6 0 0 0-.3 7.6z" fill="#e2e8f0"/></svg>`;
+      case 'partly-night':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M12.8 8.8A4.6 4.6 0 0 1 7.6 3.6a4.6 4.6 0 1 0 5.2 5.2z" fill="#facc15"/><path d="M8.5 19h9.2a3.3 3.3 0 0 0 .4-6.58A4.8 4.8 0 0 0 8.8 11.4a3.6 3.6 0 0 0-.3 7.6z" fill="#cbd5e1"/></svg>`;
+      case 'fog':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.5 14h11a3.2 3.2 0 0 0 .4-6.37A4.8 4.8 0 0 0 8.7 6.8a3.6 3.6 0 0 0-2.2 7.2z" fill="#94a3b8"/><g stroke="#94a3b8" stroke-width="1.8" stroke-linecap="round"><line x1="5" y1="17.5" x2="19" y2="17.5"/><line x1="7" y1="20.5" x2="17" y2="20.5"/></g></svg>`;
+      case 'rain':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.5 14.5h11a3.2 3.2 0 0 0 .4-6.37A4.8 4.8 0 0 0 8.7 7.3a3.6 3.6 0 0 0-2.2 7.2z" fill="#94a3b8"/><g stroke="#38bdf8" stroke-width="1.9" stroke-linecap="round"><line x1="8.5" y1="17" x2="7.5" y2="20.5"/><line x1="12.5" y1="17" x2="11.5" y2="20.5"/><line x1="16.5" y1="17" x2="15.5" y2="20.5"/></g></svg>`;
+      case 'storm':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.5 14h11a3.2 3.2 0 0 0 .4-6.37A4.8 4.8 0 0 0 8.7 6.8a3.6 3.6 0 0 0-2.2 7.2z" fill="#64748b"/><path d="M13 13.5l-3 5h2.5l-1 4 4-6h-2.5l1-3z" fill="#fbbf24"/></svg>`;
+      case 'snow':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.5 14h11a3.2 3.2 0 0 0 .4-6.37A4.8 4.8 0 0 0 8.7 6.8a3.6 3.6 0 0 0-2.2 7.2z" fill="#cbd5e1"/><g fill="#e0f2fe"><circle cx="8.5" cy="18.5" r="1.3"/><circle cx="12.5" cy="19.5" r="1.3"/><circle cx="16.5" cy="18.5" r="1.3"/></g></svg>`;
+      case 'cloud':
+      default:
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.5 17.5h11a3.6 3.6 0 0 0 .4-7.17A5.3 5.3 0 0 0 7.9 9.5a4 4 0 0 0-1.4 8z" fill="#cbd5e1"/></svg>`;
+    }
+  }
+
+  function fmtWxTemp(tempC) {
+    if (tempC == null || !Number.isFinite(tempC)) return '--°';
+    const v = state.useFahrenheit ? cToF(tempC) : tempC;
+    return `${Math.round(v)}°`;
+  }
+
+  async function fetchWeatherForecast(force = false) {
+    const fresh = state.weatherForecast && (Date.now() - state.weatherFetchedAt < 5 * 60 * 1000);
+    if (!force && fresh) return state.weatherForecast;
+    if (state.weatherLoading) return state.weatherForecast;
+    state.weatherLoading = true;
+    try {
+      const resp = await fetch('weather', { cache: 'no-store' });
+      if (resp.ok && resp.status !== 204) {
+        state.weatherForecast = await resp.json();
+        state.weatherFetchedAt = Date.now();
+      }
+    } catch (_) {
+      // Keep cached weather on transient error
+    } finally {
+      state.weatherLoading = false;
+      if (state.activeTab === 'charts' && state.chartMode === 'out') {
+        renderWeatherCardContent();
+      }
+    }
+    return state.weatherForecast;
+  }
+
+  function buildWeatherCardHtml(wx) {
+    if (!wx || !wx.current) {
+      return `<div class="wx-loading">Loading weather forecast…</div>`;
+    }
+    const c = wx.current;
+    const unit = tempUnit();
+    const curTemp = c.tempC != null ? Math.round(state.useFahrenheit ? cToF(c.tempC) : c.tempC) : '--';
+    const feelsStr = fmtWxTemp(c.feelsLikeC);
+    const hiStr = fmtWxTemp(c.todayHighC);
+    const loStr = fmtWxTemp(c.todayLowC);
+
+    const metaParts = [];
+    if (c.windMph != null) {
+      const dir = c.windDir ? ` ${escapeHtml(c.windDir)}` : '';
+      metaParts.push(`Wind ${Math.round(c.windMph)} mph${dir}`);
+    }
+    if (c.uvMax != null) {
+      metaParts.push(`UV ${Math.round(c.uvMax)}`);
+    }
+    if (c.sunset) {
+      metaParts.push(`Sunset ${escapeHtml(c.sunset)}`);
+    }
+
+    const hourlyHtml = (wx.hourly || []).map(h => {
+      const rain = h.rainProb != null ? h.rainProb : 0;
+      const rainCls = rain >= 30 ? 'wx-rain-hi' : 'wx-rain-lo';
+      return `
+        <div class="wx-hour-col">
+          <span class="wx-hour-lbl">${escapeHtml(h.label)}</span>
+          <span class="wx-hour-ico">${weatherSvg(h.icon, 18)}</span>
+          <span class="wx-hour-temp">${fmtWxTemp(h.tempC)}</span>
+          <span class="wx-hour-rain ${rainCls}">${rain}%</span>
+        </div>
+      `;
+    }).join('');
+
+    const daily = wx.daily || [];
+    const mins = daily.map(x => x.minC).filter(v => v != null);
+    const maxs = daily.map(x => x.maxC).filter(v => v != null);
+    const globalMin = mins.length ? Math.min(...mins) : 15;
+    const globalMax = maxs.length ? Math.max(...maxs) : 30;
+    const span = Math.max(1, globalMax - globalMin);
+
+    const dailyHtml = daily.map(day => {
+      const rain = day.rainProb != null ? day.rainProb : 0;
+      const rainCls = rain >= 40 ? 'wx-rain-hi' : 'wx-rain-lo';
+      const leftPct = day.minC != null ? Math.max(0, Math.min(100, ((day.minC - globalMin) / span) * 100)) : 0;
+      const rightPct = day.maxC != null ? Math.max(leftPct + 6, Math.min(100, ((day.maxC - globalMin) / span) * 100)) : 100;
+      const widthPct = Math.max(8, rightPct - leftPct);
+      return `
+        <div class="wx-day-row">
+          <span class="wx-day-name">${escapeHtml(day.dayLabel)}</span>
+          <span class="wx-day-ico">${weatherSvg(day.icon, 18)}</span>
+          <span class="wx-day-rain ${rainCls}">${rain}%</span>
+          <span class="wx-day-lo">${fmtWxTemp(day.minC)}</span>
+          <div class="wx-range-track">
+            <div class="wx-range-fill" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></div>
+          </div>
+          <span class="wx-day-hi">${fmtWxTemp(day.maxC)}</span>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="wx-hero">
+        <div class="wx-hero-main">
+          <span class="wx-hero-ico">${weatherSvg(c.icon, 40)}</span>
+          <span class="wx-hero-temp">${curTemp}<span class="wx-hero-unit">${unit}</span></span>
+          <div class="wx-hero-copy">
+            <div class="wx-hero-cond">${escapeHtml(c.condition || '')}</div>
+            <div class="wx-hero-sub">Feels ${feelsStr} · H ${hiStr} L ${loStr}</div>
+          </div>
+        </div>
+        <div class="wx-meta-line">${metaParts.join('  ·  ')}</div>
+      </div>
+      <div class="wx-divider"></div>
+      <div class="wx-hourly">${hourlyHtml}</div>
+      <div class="wx-divider"></div>
+      <div class="wx-daily">${dailyHtml}</div>
+    `;
+  }
+
+  function renderWeatherCardContent() {
+    const card = el.chartsGrid.querySelector('.weather-card');
+    if (card) {
+      card.innerHTML = buildWeatherCardHtml(state.weatherForecast);
+    }
+  }
+
   function buildGrafanaPanelUrl(panelId, range, cacheBust) {
     const host = window.location.hostname || '192.168.0.201';
     const params = new URLSearchParams({
@@ -1053,18 +1205,30 @@
     syncChartButtons();
     if (state.activeTab !== 'charts') {
       el.chartsGrid.innerHTML = '';
+      el.chartsGrid.classList.remove('single', 'double', 'out-weather-split');
       return;
     }
+    const isOut = state.chartMode === 'out';
     const panelIds = CHART_PANELS[state.chartMode] || [1];
-    el.chartsGrid.classList.toggle('single', panelIds.length === 1);
-    el.chartsGrid.classList.toggle('double', panelIds.length === 2);
+    el.chartsGrid.classList.toggle('out-weather-split', isOut);
+    el.chartsGrid.classList.toggle('single', !isOut && panelIds.length === 1);
+    el.chartsGrid.classList.toggle('double', !isOut && panelIds.length === 2);
     const range = activeChartRange();
     const bust = forceReload ? Date.now() : 0;
-    el.chartsGrid.innerHTML = panelIds.map(pid => `
+    const framesHtml = panelIds.map(pid => `
       <div class="chart-frame-wrap">
         <iframe class="chart-frame" src="${escapeHtml(buildGrafanaPanelUrl(pid, range, bust))}" loading="eager" referrerpolicy="no-referrer"></iframe>
       </div>
     `).join('');
+    if (isOut) {
+      el.chartsGrid.innerHTML = `
+        <aside class="weather-card" aria-label="Local weather forecast">${buildWeatherCardHtml(state.weatherForecast)}</aside>
+        ${framesHtml}
+      `;
+      fetchWeatherForecast(forceReload);
+    } else {
+      el.chartsGrid.innerHTML = framesHtml;
+    }
   }
 
   function clearChartsAutoReturn() {
@@ -1310,6 +1474,9 @@
     state.useFahrenheit = !state.useFahrenheit;
     scheduleFahrenheitRevert();
     render();
+    if (state.activeTab === 'charts' && state.chartMode === 'out') {
+      renderWeatherCardContent();
+    }
   });
 
   el.fsBtn.addEventListener('click', () => {

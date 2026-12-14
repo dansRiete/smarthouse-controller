@@ -110,6 +110,9 @@ html, body {
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 0.85rem;
   font-weight: 500;
   padding: 5px 12px;
@@ -117,6 +120,13 @@ html, body {
   background: var(--surface-elev);
   border: 1px solid var(--border);
   color: var(--text-dim);
+}
+
+.chip-wx-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 2px;
+  flex-shrink: 0;
 }
 
 .chip-hi {

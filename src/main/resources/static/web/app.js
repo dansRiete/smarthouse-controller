@@ -507,7 +507,14 @@
       } else if (d.outdoor.ah != null) {
         humHtml = ` <span class="chip-sep">·</span> <span class="chip-dim">${Math.round(d.outdoor.ah)}mg/m³</span>`;
       }
-      el.outdoorBadge.innerHTML = `<span class="chip-dim">OUT</span> <span class="chip-hi">${fStr}°F</span> <span class="chip-dim">(${cStr}°C)</span>${humHtml}`;
+      const wxIconHtml = d.weather && d.weather.icon
+        ? `<span class="chip-wx-icon" aria-hidden="true">${weatherSvg(d.weather.icon, 18)}</span>`
+        : '';
+      el.outdoorBadge.innerHTML = `${wxIconHtml}<span class="chip-dim">OUT</span> <span class="chip-hi">${fStr}°F</span> <span class="chip-dim">(${cStr}°C)</span>${humHtml}`;
+      if (d.weather && d.weather.condition) {
+        const rainTxt = d.weather.todayRainProb != null ? ` · Rain ${d.weather.todayRainProb}%` : '';
+        el.outdoorBadge.title = `${d.weather.condition}${rainTxt}`;
+      }
       el.outdoorBadge.classList.remove('hidden');
     } else {
       el.outdoorBadge.classList.add('hidden');
@@ -1005,6 +1012,31 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function weatherSvg(icon, size = 18) {
+    const s = size;
+    switch (icon) {
+      case 'sun':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4.5" fill="#fbbf24"/><g stroke="#fbbf24" stroke-width="2" stroke-linecap="round"><line x1="12" y1="2.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21.5" y2="12"/><line x1="5.3" y1="5.3" x2="7.1" y2="7.1"/><line x1="16.9" y1="16.9" x2="18.7" y2="18.7"/><line x1="18.7" y1="5.3" x2="16.9" y2="7.1"/><line x1="7.1" y1="16.9" x2="5.3" y2="18.7"/></g></svg>`;
+      case 'night':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z" fill="#facc15"/></svg>`;
+      case 'partly':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><circle cx="9.2" cy="9.2" r="3.6" fill="#fbbf24"/><g stroke="#fbbf24" stroke-width="1.6" stroke-linecap="round"><line x1="9.2" y1="3" x2="9.2" y2="4.4"/><line x1="3" y1="9.2" x2="4.4" y2="9.2"/><line x1="4.8" y1="4.8" x2="5.8" y2="5.8"/><line x1="13.6" y1="4.8" x2="12.6" y2="5.8"/></g><path d="M8.5 19h9.2a3.3 3.3 0 0 0 .4-6.58A4.8 4.8 0 0 0 8.8 11.4a3.6 3.6 0 0 0-.3 7.6z" fill="#e2e8f0"/></svg>`;
+      case 'partly-night':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M12.8 8.8A4.6 4.6 0 0 1 7.6 3.6a4.6 4.6 0 1 0 5.2 5.2z" fill="#facc15"/><path d="M8.5 19h9.2a3.3 3.3 0 0 0 .4-6.58A4.8 4.8 0 0 0 8.8 11.4a3.6 3.6 0 0 0-.3 7.6z" fill="#cbd5e1"/></svg>`;
+      case 'fog':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.5 14h11a3.2 3.2 0 0 0 .4-6.37A4.8 4.8 0 0 0 8.7 6.8a3.6 3.6 0 0 0-2.2 7.2z" fill="#94a3b8"/><g stroke="#94a3b8" stroke-width="1.8" stroke-linecap="round"><line x1="5" y1="17.5" x2="19" y2="17.5"/><line x1="7" y1="20.5" x2="17" y2="20.5"/></g></svg>`;
+      case 'rain':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.5 14.5h11a3.2 3.2 0 0 0 .4-6.37A4.8 4.8 0 0 0 8.7 7.3a3.6 3.6 0 0 0-2.2 7.2z" fill="#94a3b8"/><g stroke="#38bdf8" stroke-width="1.9" stroke-linecap="round"><line x1="8.5" y1="17" x2="7.5" y2="20.5"/><line x1="12.5" y1="17" x2="11.5" y2="20.5"/><line x1="16.5" y1="17" x2="15.5" y2="20.5"/></g></svg>`;
+      case 'storm':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.5 14h11a3.2 3.2 0 0 0 .4-6.37A4.8 4.8 0 0 0 8.7 6.8a3.6 3.6 0 0 0-2.2 7.2z" fill="#64748b"/><path d="M13 13.5l-3 5h2.5l-1 4 4-6h-2.5l1-3z" fill="#fbbf24"/></svg>`;
+      case 'snow':
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.5 14h11a3.2 3.2 0 0 0 .4-6.37A4.8 4.8 0 0 0 8.7 6.8a3.6 3.6 0 0 0-2.2 7.2z" fill="#cbd5e1"/><g fill="#e0f2fe"><circle cx="8.5" cy="18.5" r="1.3"/><circle cx="12.5" cy="19.5" r="1.3"/><circle cx="16.5" cy="18.5" r="1.3"/></g></svg>`;
+      case 'cloud':
+      default:
+        return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M6.5 17.5h11a3.6 3.6 0 0 0 .4-7.17A5.3 5.3 0 0 0 7.9 9.5a4 4 0 0 0-1.4 8z" fill="#cbd5e1"/></svg>`;
+    }
   }
 
   function buildGrafanaPanelUrl(panelId, range, cacheBust) {

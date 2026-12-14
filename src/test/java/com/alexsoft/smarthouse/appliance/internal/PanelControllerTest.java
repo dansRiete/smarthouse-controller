@@ -6,6 +6,7 @@ import com.alexsoft.smarthouse.appliance.ApplianceState;
 import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
+import com.alexsoft.smarthouse.environment.WeatherForecastService;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -34,6 +35,7 @@ class PanelControllerTest {
   @Mock ApplianceService applianceService;
   @Mock IndicationServiceV3 indicationServiceV3;
   @Mock BalconyDoorClimateService balconyDoorClimateService;
+  @Mock WeatherForecastService weatherForecastService;
 
   @InjectMocks PanelController panelController;
 
@@ -246,5 +248,25 @@ class PanelControllerTest {
     assertThat(fallback.outdoor().temp(), is(28.4));
     assertThat(fallback.outdoor().rh(), is(78.0));
     assertThat(fallback.outdoor().ah(), is(21.5));
+  }
+
+  @Test
+  void buildPanelState_includesWeatherSummaryAndWeatherEndpointReturnsSnapshot() {
+    when(applianceService.getAllAppliances()).thenReturn(List.of());
+    var current = new WeatherForecastService.CurrentWeather(
+        24.6, 25.0, 78, 2, "Partly Cloudy", "partly", true,
+        9.0, "SE", 5.5, 27.0, 22.0, 25, 2, "partly", "6:58 AM", "5:30 PM");
+    var snap = new WeatherForecastService.WeatherForecastSnapshot(NOW, current, List.of(), List.of());
+    when(weatherForecastService.getLatestForecast()).thenReturn(Optional.of(snap));
+
+    PanelController.PanelStateResponse state = panelController.buildPanelState(NOW);
+    assertThat(state.weather(), is(notNullValue()));
+    assertThat(state.weather().icon(), is("partly"));
+    assertThat(state.weather().condition(), is("Partly Cloudy"));
+    assertThat(state.weather().todayRainProb(), is(25));
+
+    var resp = panelController.getWeatherForecast();
+    assertThat(resp.getStatusCode().is2xxSuccessful(), is(true));
+    assertThat(resp.getBody(), is(snap));
   }
 }

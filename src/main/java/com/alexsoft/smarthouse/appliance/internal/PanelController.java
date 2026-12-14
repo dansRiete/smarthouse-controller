@@ -7,6 +7,7 @@ import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.core.util.TempUtils;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
+import com.alexsoft.smarthouse.environment.WeatherForecastService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -45,11 +46,22 @@ public class PanelController {
     private final ApplianceService applianceService;
     private final IndicationServiceV3 indicationServiceV3;
     private final BalconyDoorClimateService balconyDoorClimateService;
+    private final WeatherForecastService weatherForecastService;
     private final TempUtils tempUtils = new TempUtils();
 
     @GetMapping("/state")
     public ResponseEntity<PanelStateResponse> getPanelState() {
         return ResponseEntity.ok(buildPanelState(getUtc()));
+    }
+
+    @GetMapping("/weather")
+    public ResponseEntity<WeatherForecastService.WeatherForecastSnapshot> getWeatherForecast() {
+        if (weatherForecastService == null) {
+            return ResponseEntity.noContent().build();
+        }
+        return weatherForecastService.getLatestForecast()
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @PostMapping("/balcony-door/recovery/cancel")
@@ -87,6 +99,7 @@ public class PanelController {
         }
 
         OutdoorReadingView outdoor = buildOutdoorReading(utc);
+        WeatherSummaryView weather = buildWeatherSummary();
         Double dehPowerWatts = resolveDehPowerWatts(deh, utc);
         boolean dehBucketFullSuspected = isDehBucketFullSuspected(deh, dehPowerWatts, utc);
         BalconyDoorView balconyDoor = buildBalconyDoorView(utc);
@@ -99,8 +112,27 @@ public class PanelController {
                 outdoor,
                 dehPowerWatts,
                 dehBucketFullSuspected,
-                balconyDoor
+                balconyDoor,
+                weather
         );
+    }
+
+    private WeatherSummaryView buildWeatherSummary() {
+        if (weatherForecastService == null) {
+            return null;
+        }
+        return weatherForecastService.getLatestForecast()
+                .map(WeatherForecastService.WeatherForecastSnapshot::current)
+                .map(cur -> new WeatherSummaryView(
+                        cur.weatherCode(),
+                        cur.condition(),
+                        cur.icon(),
+                        cur.isDay(),
+                        cur.todayRainProb(),
+                        cur.todayWeatherCode(),
+                        cur.todayIcon()
+                ))
+                .orElse(null);
     }
 
     private BalconyDoorView buildBalconyDoorView(LocalDateTime utc) {
@@ -302,7 +334,19 @@ public class PanelController {
             OutdoorReadingView outdoor,
             Double dehPowerWatts,
             boolean dehBucketFullSuspected,
-            BalconyDoorView balconyDoor
+            BalconyDoorView balconyDoor,
+            WeatherSummaryView weather
+    ) {
+    }
+
+    public record WeatherSummaryView(
+            Integer weatherCode,
+            String condition,
+            String icon,
+            boolean isDay,
+            Integer todayRainProb,
+            Integer todayWeatherCode,
+            String todayIcon
     ) {
     }
 
