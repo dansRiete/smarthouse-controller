@@ -1225,6 +1225,9 @@
     if (cacheBust) {
       params.set('_t', String(cacheBust));
     }
+    if (window.location.protocol === 'https:') {
+      return `${window.location.origin}${GRAFANA_DASHBOARD_PATH}?${params.toString()}`;
+    }
     return `http://${host}:${GRAFANA_PORT}${GRAFANA_DASHBOARD_PATH}?${params.toString()}`;
   }
 
@@ -1400,10 +1403,17 @@
     }
   }
 
+  function nodeRedBaseUrl() {
+    if (window.location.protocol === 'https:') {
+      return window.location.origin;
+    }
+    const host = window.location.hostname || '192.168.0.201';
+    return `http://${host}:${NODE_RED_PORT}`;
+  }
+
   async function pollUiBrightness() {
     try {
-      const host = window.location.hostname || '192.168.0.201';
-      const resp = await fetch(`http://${host}:${NODE_RED_PORT}/api/panel/brightness`, { cache: 'no-store' });
+      const resp = await fetch(`${nodeRedBaseUrl()}/api/panel/brightness`, { cache: 'no-store' });
       if (resp.ok) {
         const b = await resp.json();
         if (typeof b.activeUiBrightness === 'number') {
@@ -1435,8 +1445,7 @@
       return;
     }
     state.lastWakeSentAt = now;
-    const host = window.location.hostname || '192.168.0.201';
-    fetch(`http://${host}:${NODE_RED_PORT}/api/panel/wake`, {
+    fetch(`${nodeRedBaseUrl()}/api/panel/wake`, {
       method: 'POST',
       mode: 'no-cors'
     }).catch(() => {});
