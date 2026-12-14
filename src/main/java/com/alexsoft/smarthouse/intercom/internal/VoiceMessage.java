@@ -18,7 +18,7 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "voice_message")
+@Table(name = "voice_message", schema = "main")
 @Data
 @Builder
 @NoArgsConstructor

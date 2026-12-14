@@ -1698,17 +1698,15 @@
   }
 
   function formatVoiceTimestamp(utcIso) {
-    if (!utcIso) return '';
-    const parsed = parseUtcIso(utcIso);
-    if (!parsed) return '';
-    return parsed.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const ms = parseUtcIso(utcIso);
+    if (ms == null) return '';
+    return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
 
   function formatVoiceAge(utcIso) {
-    if (!utcIso) return '';
-    const parsed = parseUtcIso(utcIso);
-    if (!parsed) return '';
-    const diffSec = Math.max(0, Math.round((Date.now() - parsed.getTime()) / 1000));
+    const ms = parseUtcIso(utcIso);
+    if (ms == null) return '';
+    const diffSec = Math.max(0, Math.round((Date.now() - ms) / 1000));
     if (diffSec < 45) return 'Just now';
     if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
     if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
