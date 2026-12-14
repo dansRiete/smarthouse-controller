@@ -27,6 +27,11 @@
   const urlParams = new URLSearchParams(window.location.search);
   const IS_EMBED_SCREENSAVER = urlParams.get('embed') === 'screensaver';
   const IS_EMBED_DESKTOP = urlParams.get('embed') === 'desktop';
+  const PANEL_SENDER = (urlParams.get('sender') || '').trim() || 'Home Panel';
+  const EXTERNAL_HOST = (urlParams.get('host') || '').trim()
+    || ((window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')
+      ? '192.168.0.201'
+      : (window.location.hostname || '192.168.0.201'));
 
   const savedRange = localStorage.getItem('panel.chartRange') || '6h';
   const savedOutRange = localStorage.getItem('panel.outChartRange') || '2d';
@@ -1207,7 +1212,7 @@
   }
 
   function buildGrafanaPanelUrl(panelId, range, cacheBust) {
-    const host = window.location.hostname || '192.168.0.201';
+    const host = EXTERNAL_HOST;
     const params = new URLSearchParams({
       orgId: '1',
       panelId: String(panelId),
@@ -2088,7 +2093,7 @@
       const ext = mime.includes('ogg') ? 'ogg' : (mime.includes('mp4') ? 'm4a' : 'webm');
       fd.append('audio', blob, `voice.${ext}`);
       fd.append('durationSeconds', String(durationSec));
-      fd.append('sender', 'Home Panel');
+      fd.append('sender', PANEL_SENDER);
       if (recipient) {
         fd.append('recipientId', recipient.id);
       }
