@@ -7,14 +7,17 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
@@ -98,12 +101,15 @@ class WeatherForecastServiceTest {
 
     @Test
     void refreshForecast_cachesParsedSnapshotAndKeepsCacheOnError() {
-        when(restTemplate.getForObject(anyString(), eq(String.class)))
+        when(restTemplate.getForObject(any(URI.class), eq(String.class)))
                 .thenReturn(SAMPLE_OPEN_METEO_JSON)
                 .thenThrow(new RuntimeException("network timeout"));
 
         WeatherForecastService service = new WeatherForecastService(
                 restTemplate, new ObjectMapper(), 26.0112, -80.1495, "America/New_York", "https://api.open-meteo.com/v1/forecast");
+
+        assertThat(service.buildUri().toString(), containsString("timezone=America/New_York"));
+        assertThat(service.buildUri().toString(), not(containsString("%252F")));
 
         service.refreshForecast();
         assertThat(service.getLatestForecast().isPresent(), is(true));

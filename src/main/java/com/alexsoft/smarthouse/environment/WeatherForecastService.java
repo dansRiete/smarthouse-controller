@@ -10,7 +10,9 @@ import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.URI;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -87,8 +89,8 @@ public class WeatherForecastService {
     @Scheduled(fixedDelayString = "${weather.openmeteo.refreshMs:900000}", initialDelayString = "5000")
     public void refreshForecast() {
         try {
-            String url = buildUrl();
-            String json = restTemplate.getForObject(url, String.class);
+            URI uri = buildUri();
+            String json = restTemplate.getForObject(uri, String.class);
             if (json == null || json.isBlank()) {
                 return;
             }
@@ -101,19 +103,20 @@ public class WeatherForecastService {
         }
     }
 
-    String buildUrl() {
-        return String.format(
-                Locale.US,
-                "%s?latitude=%.4f&longitude=%.4f"
-                        + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,precipitation"
-                        + "&hourly=temperature_2m,precipitation_probability,weather_code,is_day"
-                        + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset"
-                        + "&temperature_unit=celsius&wind_speed_unit=mph&timezone=%s&forecast_days=6",
-                apiBaseUrl,
-                latitude,
-                longitude,
-                timezoneId.replace("/", "%2F")
-        );
+    URI buildUri() {
+        return UriComponentsBuilder.fromUriString(apiBaseUrl)
+                .queryParam("latitude", String.format(Locale.US, "%.4f", latitude))
+                .queryParam("longitude", String.format(Locale.US, "%.4f", longitude))
+                .queryParam("current", "temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,precipitation")
+                .queryParam("hourly", "temperature_2m,precipitation_probability,weather_code,is_day")
+                .queryParam("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset")
+                .queryParam("temperature_unit", "celsius")
+                .queryParam("wind_speed_unit", "mph")
+                .queryParam("timezone", timezoneId)
+                .queryParam("forecast_days", 6)
+                .build()
+                .encode()
+                .toUri();
     }
 
     WeatherForecastSnapshot parseOpenMeteoResponse(String json, LocalDateTime fetchedAtUtc, ZoneId zone) throws Exception {
