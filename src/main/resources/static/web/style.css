@@ -1924,14 +1924,15 @@ body.embed-android .voice-banner {
     flex: 1;
     min-height: 0;
     grid-template-columns: 1.04fr 0.96fr;
-    grid-template-rows: 1fr 1fr;
+    grid-template-rows: minmax(0, 1.14fr) minmax(0, 0.86fr);
     gap: 8px;
   }
 
   .card {
-    padding: 8px 12px;
-    gap: 5px;
+    padding: 7px 11px;
+    gap: 4px;
     min-height: 0;
+    overflow: hidden;
     border-radius: 14px;
   }
 
@@ -1945,11 +1946,15 @@ body.embed-android .voice-banner {
   .card-deh {
     grid-column: 2;
     grid-row: 1;
+    padding: 6px 11px;
+    gap: 3px;
   }
 
   .card-co2 {
     grid-column: 2;
     grid-row: 2;
+    padding: 6px 11px;
+    gap: 3px;
   }
 
   .card-title-group {
@@ -2028,7 +2033,7 @@ body.embed-android .voice-banner {
   }
 
   .card-deh .temp-hero {
-    font-size: clamp(2rem, 9.5vh, 2.7rem);
+    font-size: clamp(1.85rem, 8.8vh, 2.45rem);
   }
 
   .card-deh .temp-hero-unit {
@@ -2064,9 +2069,9 @@ body.embed-android .voice-banner {
 
   .deh-controls .step-btn,
   .deh-controls .power-btn {
-    height: 32px;
-    font-size: 0.74rem;
-    border-radius: 10px;
+    height: 29px;
+    font-size: 0.72rem;
+    border-radius: 9px;
   }
 
   .room-mini-row {
@@ -2080,41 +2085,41 @@ body.embed-android .voice-banner {
   }
 
   .card-deh .room-mini {
-    padding: 3px 8px;
-    font-size: 0.7rem;
-  }
-
-  .co2-list {
-    gap: 5px;
-  }
-
-  .co2-room-row {
-    gap: 3px;
-  }
-
-  .co2-room-name {
-    font-size: 0.76rem;
-  }
-
-  .co2-value {
-    font-size: 1.05rem;
-  }
-
-  .co2-unit {
+    padding: 2px 8px;
     font-size: 0.68rem;
   }
 
+  .co2-list {
+    gap: 3px;
+  }
+
+  .co2-room-row {
+    gap: 2px;
+  }
+
+  .co2-room-name {
+    font-size: 0.74rem;
+  }
+
+  .co2-value {
+    font-size: 0.96rem;
+  }
+
+  .co2-unit {
+    font-size: 0.66rem;
+  }
+
   .co2-bar-track {
-    height: 5px;
+    height: 4px;
   }
 
   .vent-section {
-    padding-top: 5px;
+    padding-top: 4px;
   }
 
   .vent-title,
   .vent-age {
-    font-size: 0.74rem;
+    font-size: 0.72rem;
   }
 
   .vent-tag {
