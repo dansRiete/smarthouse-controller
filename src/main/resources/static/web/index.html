@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
   <link rel="icon" type="image/png" href="../panel/logo.png?v=1">
-  <link rel="stylesheet" href="style.css?v=31">
+  <link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
   <div class="web-shell">
@@ -24,7 +24,7 @@
         <button id="androidMenuBtn" class="android-menu-btn hidden" type="button" title="Menu" aria-label="Open menu">
           <img class="brand-logo-sm" src="../panel/logo.png?v=1" alt="SmartHouse" width="32" height="32">
         </button>
-        <span id="outdoorBadge" class="chip hidden">OUT --°</span>
+        <button id="outdoorBadge" class="chip chip-clickable hidden" type="button" title="View weather forecast &amp; outdoor chart">OUT --°</button>
         <div class="conn-group" title="Backend connection status">
           <span id="connDot" class="conn-dot conn-pending"></span>
           <span id="lastUpdated" class="last-updated">Connecting...</span>
@@ -59,8 +59,8 @@
       </div>
     </div>
 
-    <!-- Top Controls Row (3 Equal-Width Desktop Cards) -->
-    <section class="controls-grid" aria-label="Climate and air quality controls">
+    <!-- Top Controls Row (3 Equal-Width Cards; tap any tile to open its chart) -->
+    <section id="controlsView" class="controls-grid" aria-label="Climate and air quality controls">
       <!-- 1. AC Thermostat Card -->
       <article id="acCard" class="card card-ac">
         <div class="card-header">
@@ -183,20 +183,16 @@
       </article>
     </section>
 
-    <!-- Bottom Live Grafana Charts Section -->
-    <section class="charts-section" aria-label="Live Grafana charts">
+    <!-- Grafana Charts & Weather View (opened by clicking a tile or OUT pill) -->
+    <section id="chartsView" class="charts-view hidden" aria-label="Grafana charts and weather">
       <div class="charts-toolbar">
         <div class="charts-toolbar-left">
-          <span class="card-eyebrow">LIVE CHARTS</span>
+          <button id="chartsBackBtn" class="back-btn" type="button">← Back</button>
           <div class="seg-group" role="group" aria-label="Chart selector">
-            <button class="seg-btn active" data-chart-mode="all" type="button">All (6)</button>
-            <button class="seg-btn" data-chart-mode="1" type="button">Temp</button>
-            <button class="seg-btn" data-chart-mode="2" type="button">AH</button>
-            <button class="seg-btn" data-chart-mode="3" type="button">CO₂</button>
-            <button class="seg-btn" data-chart-mode="4" type="button">State</button>
-            <button class="seg-btn" data-chart-mode="6" type="button">T Out</button>
-            <button class="seg-btn" data-chart-mode="7" type="button">AH Out</button>
-            <button class="seg-btn" data-chart-mode="10" type="button">Wall Panel</button>
+            <button class="seg-btn" data-chart-mode="temp" type="button">Temp</button>
+            <button class="seg-btn" data-chart-mode="ah" type="button">Humidity</button>
+            <button class="seg-btn" data-chart-mode="co2" type="button">CO₂</button>
+            <button class="seg-btn" data-chart-mode="out" type="button">Out</button>
           </div>
         </div>
         <div class="charts-toolbar-right">
@@ -204,10 +200,10 @@
             <button class="seg-btn" data-chart-range="1h" type="button">1h</button>
             <button class="seg-btn" data-chart-range="3h" type="button">3h</button>
             <button class="seg-btn active" data-chart-range="6h" type="button">6h</button>
-            <button class="seg-btn" data-chart-range="12h" type="button">12h</button>
             <button class="seg-btn" data-chart-range="24h" type="button">24h</button>
             <button class="seg-btn" data-chart-range="2d" type="button">2d</button>
             <button class="seg-btn" data-chart-range="7d" type="button">7d</button>
+            <button class="seg-btn hidden" data-chart-range="30d" data-out-only="true" type="button">30d</button>
           </div>
           <button id="chartsRefreshBtn" class="icon-btn" type="button" title="Reload charts">↻</button>
         </div>
@@ -291,6 +287,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=28"></script>
+  <script src="app.js?v=29"></script>
 </body>
 </html>

@@ -9,17 +9,31 @@
   const REQUESTER_ID = IS_EMBED_ANDROID ? 'android-app' : 'web-desktop';
   const VOICE_SENDER = IS_EMBED_ANDROID ? 'Android' : 'Web';
   const GRAFANA_PORT = 30300;
-  const GRAFANA_DASHBOARD_SLUG = '/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
-  const VALID_RANGES = new Set(['1h', '3h', '6h', '12h', '24h', '2d', '7d']);
+  const GRAFANA_FULL_DASHBOARD_SLUG = '/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
+  const GRAFANA_PANEL_PATH = '/d-solo/smarthouse-panel/smarthouse-panel';
+  const INDOOR_RANGES = new Set(['1h', '3h', '6h', '24h', '2d', '7d']);
+  const OUT_RANGES = new Set(['1h', '3h', '6h', '24h', '2d', '7d', '30d']);
+  const CHART_PANELS = {
+    temp: [1],
+    ah: [2],
+    co2: [3],
+    out: [12]
+  };
   const DEFAULT_REF_TEMP_C = 23.5;
   const DEH_AH_REVEAL_MS = 5000;
 
   const savedRange = localStorage.getItem('web.chartRange') || '6h';
+  const savedOutRange = localStorage.getItem('web.outChartRange') || '24h';
 
   const state = {
     data: null,
-    chartMode: localStorage.getItem('web.chartMode') || 'all',
-    chartRange: VALID_RANGES.has(savedRange) ? savedRange : '2d',
+    activeTab: 'controls',
+    chartMode: 'temp',
+    chartRange: INDOOR_RANGES.has(savedRange) ? savedRange : '6h',
+    outChartRange: OUT_RANGES.has(savedOutRange) ? savedOutRange : '24h',
+    weatherForecast: null,
+    weatherFetchedAt: 0,
+    weatherLoading: false,
     useFahrenheit: localStorage.getItem('web.useFahrenheit') !== 'false',
     backoffMs: POLL_ACTIVE_MS,
     pollTimer: null,
@@ -113,6 +127,9 @@
     ventilatedSection: document.getElementById('ventilatedSection'),
     ventilatedAge: document.getElementById('ventilatedAge'),
 
+    controlsView: document.getElementById('controlsView'),
+    chartsView: document.getElementById('chartsView'),
+    chartsBackBtn: document.getElementById('chartsBackBtn'),
     chartsGrid: document.getElementById('chartsGrid'),
     chartsRefreshBtn: document.getElementById('chartsRefreshBtn'),
 
@@ -1068,6 +1085,123 @@
     }
   }
 
+  function fmtWxTemp(c) {
+    if (c == null || Number.isNaN(c)) return '--°';
+    const v = state.useFahrenheit ? cToF(c) : c;
+    return `${Math.round(v)}°`;
+  }
+
+  async function fetchWeatherForecast(force = false) {
+    const fresh = state.weatherForecast && (Date.now() - state.weatherFetchedAt < 5 * 60 * 1000);
+    if (!force && fresh) return state.weatherForecast;
+    if (state.weatherLoading) return state.weatherForecast;
+    state.weatherLoading = true;
+    try {
+      const resp = await fetch('../panel/weather', { cache: 'no-store' });
+      if (resp.ok && resp.status !== 204) {
+        state.weatherForecast = await resp.json();
+        state.weatherFetchedAt = Date.now();
+      }
+    } catch (_) {
+      // Keep cached weather on transient error
+    } finally {
+      state.weatherLoading = false;
+      if (state.activeTab === 'charts' && state.chartMode === 'out') {
+        renderWeatherCardContent();
+      }
+    }
+    return state.weatherForecast;
+  }
+
+  function buildWeatherCardHtml(wx) {
+    if (!wx || !wx.current) {
+      return `<div class="wx-loading">Loading weather forecast…</div>`;
+    }
+    const c = wx.current;
+    const unit = tempUnit();
+    const curTemp = c.tempC != null ? Math.round(state.useFahrenheit ? cToF(c.tempC) : c.tempC) : '--';
+    const feelsStr = fmtWxTemp(c.feelsLikeC);
+    const hiStr = fmtWxTemp(c.todayHighC);
+    const loStr = fmtWxTemp(c.todayLowC);
+
+    const metaParts = [];
+    if (c.windMph != null) {
+      const dir = c.windDir ? ` ${escapeHtml(c.windDir)}` : '';
+      metaParts.push(`Wind ${Math.round(c.windMph)} mph${dir}`);
+    }
+    if (c.uvMax != null) {
+      metaParts.push(`UV ${Math.round(c.uvMax)}`);
+    }
+    if (c.sunset) {
+      metaParts.push(`Sunset ${escapeHtml(c.sunset)}`);
+    }
+
+    const hourlyHtml = (wx.hourly || []).map(h => {
+      const rain = h.rainProb != null ? h.rainProb : 0;
+      const rainCls = rain >= 30 ? 'wx-rain-hi' : 'wx-rain-lo';
+      return `
+        <div class="wx-hour-col">
+          <span class="wx-hour-lbl">${escapeHtml(h.label)}</span>
+          <span class="wx-hour-ico">${weatherSvg(h.icon, 18)}</span>
+          <span class="wx-hour-temp">${fmtWxTemp(h.tempC)}</span>
+          <span class="wx-hour-rain ${rainCls}">${rain}%</span>
+        </div>
+      `;
+    }).join('');
+
+    const daily = wx.daily || [];
+    const mins = daily.map(x => x.minC).filter(v => v != null);
+    const maxs = daily.map(x => x.maxC).filter(v => v != null);
+    const globalMin = mins.length ? Math.min(...mins) : 15;
+    const globalMax = maxs.length ? Math.max(...maxs) : 30;
+    const span = Math.max(1, globalMax - globalMin);
+
+    const dailyHtml = daily.map(day => {
+      const rain = day.rainProb != null ? day.rainProb : 0;
+      const rainCls = rain >= 40 ? 'wx-rain-hi' : 'wx-rain-lo';
+      const leftPct = day.minC != null ? Math.max(0, Math.min(100, ((day.minC - globalMin) / span) * 100)) : 0;
+      const rightPct = day.maxC != null ? Math.max(leftPct + 6, Math.min(100, ((day.maxC - globalMin) / span) * 100)) : 100;
+      const widthPct = Math.max(8, rightPct - leftPct);
+      return `
+        <div class="wx-day-row">
+          <span class="wx-day-name">${escapeHtml(day.dayLabel)}</span>
+          <span class="wx-day-ico">${weatherSvg(day.icon, 18)}</span>
+          <span class="wx-day-rain ${rainCls}">${rain}%</span>
+          <span class="wx-day-lo">${fmtWxTemp(day.minC)}</span>
+          <div class="wx-range-track">
+            <div class="wx-range-fill" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></div>
+          </div>
+          <span class="wx-day-hi">${fmtWxTemp(day.maxC)}</span>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="wx-hero">
+        <div class="wx-hero-main">
+          <span class="wx-hero-ico">${weatherSvg(c.icon, 40)}</span>
+          <span class="wx-hero-temp">${curTemp}<span class="wx-hero-unit">${unit}</span></span>
+          <div class="wx-hero-copy">
+            <div class="wx-hero-cond">${escapeHtml(c.condition || '')}</div>
+            <div class="wx-hero-sub">Feels ${feelsStr} · H ${hiStr} L ${loStr}</div>
+          </div>
+        </div>
+        <div class="wx-meta-line">${metaParts.join('  ·  ')}</div>
+      </div>
+      <div class="wx-divider"></div>
+      <div class="wx-hourly">${hourlyHtml}</div>
+      <div class="wx-divider"></div>
+      <div class="wx-daily">${dailyHtml}</div>
+    `;
+  }
+
+  function renderWeatherCardContent() {
+    const card = el.chartsGrid.querySelector('.weather-card');
+    if (card) {
+      card.innerHTML = buildWeatherCardHtml(state.weatherForecast);
+    }
+  }
+
   function buildGrafanaPanelUrl(panelId, range, cacheBust) {
     const host = window.location.hostname || '192.168.0.201';
     const params = new URLSearchParams({
@@ -1083,30 +1217,85 @@
       params.set('_t', String(cacheBust));
     }
     if (window.location.protocol === 'https:') {
-      return `${window.location.origin}/d-solo${GRAFANA_DASHBOARD_SLUG}?${params.toString()}`;
+      return `${window.location.origin}${GRAFANA_PANEL_PATH}?${params.toString()}`;
     }
-    return `http://${host}:${GRAFANA_PORT}/d-solo${GRAFANA_DASHBOARD_SLUG}?${params.toString()}`;
+    return `http://${host}:${GRAFANA_PORT}${GRAFANA_PANEL_PATH}?${params.toString()}`;
+  }
+
+  function activeChartRange() {
+    return state.chartMode === 'out' ? state.outChartRange : state.chartRange;
   }
 
   function syncChartButtons() {
+    const isOut = state.chartMode === 'out';
+    const currentRange = activeChartRange();
     document.querySelectorAll('[data-chart-mode]').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-chart-mode') === state.chartMode);
     });
     document.querySelectorAll('[data-chart-range]').forEach(btn => {
-      btn.classList.toggle('active', btn.getAttribute('data-chart-range') === state.chartRange);
+      const outOnly = btn.getAttribute('data-out-only') === 'true';
+      btn.classList.toggle('hidden', outOnly && !isOut);
+      btn.classList.toggle('active', btn.getAttribute('data-chart-range') === currentRange);
     });
   }
 
   function renderCharts(forceReload = false) {
     syncChartButtons();
-    const panelIds = state.chartMode === 'all' ? [1, 2, 3, 4, 6, 7] : [Number(state.chartMode)];
-    el.chartsGrid.classList.toggle('single', panelIds.length === 1);
+    if (state.activeTab !== 'charts') {
+      el.chartsGrid.innerHTML = '';
+      el.chartsGrid.classList.remove('single', 'out-weather-split');
+      return;
+    }
+    const isOut = state.chartMode === 'out';
+    const panelIds = CHART_PANELS[state.chartMode] || [1];
+    el.chartsGrid.classList.toggle('out-weather-split', isOut);
+    el.chartsGrid.classList.toggle('single', !isOut && panelIds.length === 1);
+    const range = activeChartRange();
     const bust = forceReload ? Date.now() : 0;
-    el.chartsGrid.innerHTML = panelIds.map(pid => `
+    const framesHtml = panelIds.map(pid => `
       <div class="chart-frame-wrap">
-        <iframe class="chart-frame" src="${escapeHtml(buildGrafanaPanelUrl(pid, state.chartRange, bust))}" loading="lazy" referrerpolicy="no-referrer"></iframe>
+        <iframe class="chart-frame" src="${escapeHtml(buildGrafanaPanelUrl(pid, range, bust))}" loading="eager" referrerpolicy="no-referrer"></iframe>
       </div>
     `).join('');
+    if (isOut) {
+      el.chartsGrid.innerHTML = `
+        <aside class="weather-card" aria-label="Local weather forecast">${buildWeatherCardHtml(state.weatherForecast)}</aside>
+        ${framesHtml}
+      `;
+      fetchWeatherForecast(forceReload);
+    } else {
+      el.chartsGrid.innerHTML = framesHtml;
+    }
+  }
+
+  function openChart(mode) {
+    if (CHART_PANELS[mode]) {
+      state.chartMode = mode;
+    }
+    const wasOpen = state.activeTab === 'charts';
+    state.activeTab = 'charts';
+    el.controlsView.classList.add('hidden');
+    el.chartsView.classList.remove('hidden');
+    renderCharts();
+    if (!wasOpen) {
+      try {
+        history.pushState({ smarthouseView: 'charts' }, '');
+      } catch (_) {}
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function closeCharts(fromPopState = false) {
+    if (state.activeTab !== 'charts') return;
+    state.activeTab = 'controls';
+    el.controlsView.classList.remove('hidden');
+    el.chartsView.classList.add('hidden');
+    el.chartsGrid.innerHTML = '';
+    if (!fromPopState && history.state && history.state.smarthouseView === 'charts') {
+      try {
+        history.back();
+      } catch (_) {}
+    }
   }
 
   // Event Listeners
@@ -1116,28 +1305,59 @@
     }
   });
 
+  window.addEventListener('popstate', () => {
+    if (state.activeTab === 'charts') {
+      closeCharts(true);
+    }
+  });
+
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       if (!el.lockModal.classList.contains('hidden')) {
         closeLockModal();
       } else if (state.intercomOpen) {
         closeIntercomModal();
+      } else if (state.activeTab === 'charts') {
+        closeCharts();
       }
     }
   });
 
+  function bindTileChartClick(cardEl, mode) {
+    cardEl.addEventListener('click', e => {
+      if (e.target.closest('button, a, input, select')) return;
+      openChart(mode);
+    });
+  }
+
+  bindTileChartClick(el.acCard, 'temp');
+  bindTileChartClick(el.dehCard, 'ah');
+  bindTileChartClick(el.co2Card, 'co2');
+  el.outdoorBadge.addEventListener('click', () => openChart('out'));
+  el.chartsBackBtn.addEventListener('click', () => closeCharts());
+
   document.querySelectorAll('[data-chart-mode]').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.chartMode = btn.getAttribute('data-chart-mode');
-      localStorage.setItem('web.chartMode', state.chartMode);
-      renderCharts();
+      const mode = btn.getAttribute('data-chart-mode');
+      if (CHART_PANELS[mode]) {
+        state.chartMode = mode;
+        renderCharts();
+      }
     });
   });
 
   document.querySelectorAll('[data-chart-range]').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.chartRange = btn.getAttribute('data-chart-range');
-      localStorage.setItem('web.chartRange', state.chartRange);
+      const r = btn.getAttribute('data-chart-range');
+      if (state.chartMode === 'out') {
+        if (OUT_RANGES.has(r)) {
+          state.outChartRange = r;
+          localStorage.setItem('web.outChartRange', r);
+        }
+      } else if (INDOOR_RANGES.has(r)) {
+        state.chartRange = r;
+        localStorage.setItem('web.chartRange', r);
+      }
       renderCharts();
     });
   });
@@ -1148,6 +1368,9 @@
     state.useFahrenheit = !state.useFahrenheit;
     localStorage.setItem('web.useFahrenheit', String(state.useFahrenheit));
     render();
+    if (state.activeTab === 'charts' && state.chartMode === 'out') {
+      renderWeatherCardContent();
+    }
   });
 
   el.acDownBtn.addEventListener('click', () => adjustAcSetting('-'));
@@ -1740,10 +1963,9 @@
   }
   const host = window.location.hostname || '192.168.0.201';
   el.grafanaLink.href = window.location.protocol === 'https:'
-    ? `${window.location.origin}/d${GRAFANA_DASHBOARD_SLUG}`
-    : `http://${host}:${GRAFANA_PORT}/d${GRAFANA_DASHBOARD_SLUG}`;
+    ? `${window.location.origin}/d${GRAFANA_FULL_DASHBOARD_SLUG}`
+    : `http://${host}:${GRAFANA_PORT}/d${GRAFANA_FULL_DASHBOARD_SLUG}`;
   updateClock();
   setInterval(updateClock, 15000);
-  renderCharts();
   fetchState();
 })();
