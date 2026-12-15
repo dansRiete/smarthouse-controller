@@ -1876,8 +1876,11 @@ body.embed-android .topbar-right {
   gap: 7px;
 }
 
-body.embed-android #outdoorBadge {
+body.embed-android .android-menu-btn {
   margin-right: auto;
+}
+
+body.embed-android #outdoorBadge {
   font-size: 0.78rem;
   padding: 4px 10px;
   white-space: nowrap;
@@ -2164,8 +2167,10 @@ body.embed-android .voice-banner {
     min-height: 0;
   }
 
+  body.embed-android .charts-grid.out-weather-split,
   .charts-grid.out-weather-split {
-    grid-template-columns: minmax(260px, 38%) 1fr;
+    grid-template-columns: minmax(265px, 38%) 1fr;
+    grid-template-rows: 1fr;
     height: 100%;
     min-height: 0;
   }
@@ -2178,34 +2183,55 @@ body.embed-android .voice-banner {
   .weather-card {
     padding: 8px 11px;
     gap: 5px;
+    min-height: 0;
     overflow-y: auto;
   }
 
+  .wx-hero {
+    gap: 3px;
+  }
+
   .wx-hero-temp {
-    font-size: 1.85rem;
+    font-size: 1.8rem;
   }
 
   .wx-hero-ico svg {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
   }
 
   .wx-hero-cond {
-    font-size: 0.82rem;
+    font-size: 0.8rem;
   }
 
   .wx-hero-sub,
   .wx-meta-line {
-    font-size: 0.68rem;
+    font-size: 0.66rem;
+  }
+
+  .wx-hour-col {
+    gap: 2px;
+  }
+
+  .wx-hour-lbl {
+    font-size: 0.66rem;
+  }
+
+  .wx-hour-temp {
+    font-size: 0.74rem;
+  }
+
+  .wx-hour-rain {
+    font-size: 0.64rem;
   }
 
   .wx-daily {
-    gap: 4px;
+    gap: 3px;
   }
 
   .wx-day-row {
-    grid-template-columns: 38px 20px 28px 26px 1fr 26px;
+    grid-template-columns: 36px 18px 26px 24px 1fr 24px;
     gap: 4px;
-    font-size: 0.72rem;
+    font-size: 0.7rem;
   }
 }
