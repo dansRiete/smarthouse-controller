@@ -1,10 +1,13 @@
 (() => {
   'use strict';
 
+  const EMBED_MODE = new URLSearchParams(window.location.search).get('embed') || '';
+  const IS_EMBED_ANDROID = EMBED_MODE === 'android';
   const POLL_ACTIVE_MS = 5000;
   const POLL_HIDDEN_MS = 30000;
   const MAX_BACKOFF_MS = 30000;
-  const REQUESTER_ID = 'web-desktop';
+  const REQUESTER_ID = IS_EMBED_ANDROID ? 'android-app' : 'web-desktop';
+  const VOICE_SENDER = IS_EMBED_ANDROID ? 'Android' : 'Web';
   const GRAFANA_PORT = 30300;
   const GRAFANA_DASHBOARD_SLUG = '/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
   const VALID_RANGES = new Set(['1h', '3h', '6h', '12h', '24h', '2d', '7d']);
@@ -1681,7 +1684,7 @@
       const ext = mime.includes('ogg') ? 'ogg' : (mime.includes('mp4') ? 'm4a' : 'webm');
       fd.append('audio', blob, `voice.${ext}`);
       fd.append('durationSeconds', String(durationSec));
-      fd.append('sender', 'Web');
+      fd.append('sender', VOICE_SENDER);
       if (recipient) {
         fd.append('recipientId', recipient.id);
       }
@@ -1736,6 +1739,9 @@
   });
 
   // Init
+  if (IS_EMBED_ANDROID) {
+    document.body.classList.add('embed-android');
+  }
   const host = window.location.hostname || '192.168.0.201';
   el.grafanaLink.href = window.location.protocol === 'https:'
     ? `${window.location.origin}/d${GRAFANA_DASHBOARD_SLUG}`

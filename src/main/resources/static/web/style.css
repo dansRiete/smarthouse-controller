@@ -1570,3 +1570,45 @@ html, body {
   color: #080b12;
   font-weight: 700;
 }
+
+/* Android App Embedded Mode (?embed=android) */
+body.embed-android .web-shell {
+  padding: 10px 12px 24px;
+  gap: 12px;
+}
+
+body.embed-android .topbar {
+  padding: 0;
+  gap: 8px;
+}
+
+body.embed-android .topbar-left,
+body.embed-android #grafanaLink,
+body.embed-android .conn-group .last-updated {
+  display: none;
+}
+
+body.embed-android .topbar-right {
+  width: 100%;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+body.embed-android #outdoorBadge {
+  margin-right: auto;
+  font-size: 0.78rem;
+  padding: 4px 10px;
+}
+
+body.embed-android .card {
+  padding: 14px 16px;
+  gap: 12px;
+}
+
+body.embed-android .charts-grid {
+  grid-template-columns: 1fr;
+}
+
+body.embed-android .voice-banner {
+  flex-wrap: wrap;
+}
