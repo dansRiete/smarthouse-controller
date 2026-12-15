@@ -127,6 +127,8 @@ All manifests live in `k8s/`. ArgoCD syncs this folder to the `smarthouse` names
 | `configmap.yaml` | App environment variables |
 | `secret.yaml` | DB password |
 | `service.yaml` | smarthouse-controller ClusterIP service |
+| `ingress.yaml` | Traefik local LAN HTTPS `TLSStore` + `IngressRoute` |
+| `cloudflared.yaml` | Cloudflare Tunnel outbound connector for remote access |
 | `namespace.yaml` | smarthouse namespace |
 | `argocd-app.yaml` | ArgoCD Application definition |
 
@@ -158,6 +160,6 @@ curl -X POST '192.168.0.201:24867/smarthouse/indications/influx-sync?startDate=2
 
 ## Documentation
 
-- [UI Surfaces & Architecture](docs/ui-surfaces.md) — all 5 UI clients (`panel/`, `web/`, Linux tray/screensaver, Android app), HTTPS Traefik ingress, and Voice Intercom
+- [UI Surfaces & Architecture](docs/ui-surfaces.md) — all 5 UI clients (`panel/`, `web/`, Linux tray/screensaver, Android app), local Traefik HTTPS, Remote Access (Cloudflare Tunnel + Zero Trust Access), and Voice Intercom
 - [Event Logging](docs/event-logging.md)
 - [Watchdog Architecture](docs/watchdog_architecture.md)

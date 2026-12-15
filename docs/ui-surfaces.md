@@ -11,8 +11,8 @@ SmartHouse presents a unified dark-OLED UI across **5 client surfaces**, backed 
 | **Wall Kiosk** (Pixel 6 Pro, Fully Kiosk Browser) | `https://192.168.0.201/smarthouse/panel/` | `static/panel/` | *(none)* | `Home Panel` |
 | **Linux Tray Popover** (`linux/desktop-app/smarthouse.py` + GNOME 50 Wayland extension) | `http://127.0.0.1:<port>/smarthouse/panel/?embed=desktop&sender=Linux` | `static/panel/` | `embed=desktop`, `sender=Linux` | `Linux` |
 | **Linux OLED Screensaver** (`linux/desktop-app/screensaver.py`) | `http://192.168.0.201:24867/smarthouse/panel/?embed=screensaver` | `static/panel/` | `embed=screensaver` | *(hidden)* |
-| **Desktop Web Browser** | `https://192.168.0.201/smarthouse/web/` | `static/web/` | *(none)* | `Web` |
-| **Android Mobile App** (`mobile/android-app`) | `https://192.168.0.201/smarthouse/web/?embed=android` inside `WebView` + native drawer | `static/web/` + native Android | `embed=android` | `Android` |
+| **Desktop Web Browser** | `https://192.168.0.201/smarthouse/web/` (LAN) / `https://home.intelliflowautomation.com/smarthouse/web/` (remote) | `static/web/` | *(none)* | `Web` |
+| **Android Mobile App** (`mobile/android-app`) | Auto-switches LAN `https://192.168.0.201` → Remote `https://home.intelliflowautomation.com` (`/smarthouse/web/?embed=android`) inside `WebView` + native drawer | `static/web/` + native Android | `embed=android` | `Android` |
 
 ---
 
@@ -63,6 +63,7 @@ All interactive surfaces share the same visual design and core controls:
   - **Landscape (`@media (orientation: landscape) and (max-height: 520px)`)**:
     - Switches to the exact wall-panel `50% AC | 25% DEH + 25% CO₂` split (and side-by-side Weather + Outdoor chart).
     - `MainActivity` hides the Android status bar (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`), mirrors display-cutout horizontal padding symmetrically (`WindowInsetsCompat.CONSUMED`), and keeps `configChanges="orientation|screenSize|screenLayout"` so rotation never reloads the WebView.
+  - **Automatic LAN / Remote Switching**: On startup, `HomeFragment` runs a `1.2s` TCP reachability probe to `192.168.0.201:443`. When on home Wi-Fi it loads direct LAN HTTPS; when away it automatically falls back to `https://home.intelliflowautomation.com/smarthouse/web/?embed=android`. `CookieManager` flushes persistent cookies (`CF_Authorization`) on page load and pause, and `shouldOverrideUrlLoading` keeps `*.cloudflareaccess.com` / `*.cloudflare.com` auth redirects inside the WebView.
   - **Back gesture**: `openChart()` pushes a history entry (`#charts` / `popstate`) so Android's Back gesture closes Charts/Weather before exiting.
   - **Native Android features preserved in Drawer**:
     - **All Appliances** (`LegacyAppliancesFragment`) — legacy RecyclerView for non-climate devices (Retrofit polling runs only while this tab is open).
@@ -91,6 +92,22 @@ Required for WebView/browser `navigator.mediaDevices.getUserMedia` mic recording
 - Cert files on `192.168.0.201`: `/home/alexkzk/smarthouse-tls/` (`smarthouse-ca.crt` valid until Dec 2036; `smarthouse-lan.crt` with `SAN=IP:192.168.0.201` valid until Mar 2029).
 - Both `panel/app.js` and `web/app.js` auto-switch Grafana and Node-RED URLs to `window.location.origin` when loaded over `https:` (avoiding mixed-content blocking) while keeping `http://:24867` / `:30300` / `:31880` working unchanged.
 - **Android app** bundles the public `smarthouse-ca.crt` at `app/src/main/res/raw/smarthouse_ca.crt` via `network_security_config.xml` and declares both `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` in `AndroidManifest.xml`.
+
+### Remote Access (Cloudflare Tunnel + Zero Trust Access)
+Allows secure access to `/smarthouse/web/` and embedded Grafana charts from anywhere outside the home network with **zero open router ports** and without running a VPN app:
+- **Transport**: `cloudflared` pod in k8s (`k8s/cloudflared.yaml`, token stored in `smarthouse-secret` key `CLOUDFLARE_TUNNEL_TOKEN`) maintains an **outbound-only QUIC (TLS 1.3)** persistent tunnel from the home cluster to Cloudflare's Miami edge (`mia08`). The home router needs no port forwarding and the home public IP is never exposed.
+- **Traffic Paths**:
+  - *At home (LAN)*: Client → Direct LAN HTTPS → Traefik `:443` (`192.168.0.201`) → `smarthouse-controller` / Grafana.
+  - *Away from home (Remote)*: Client → HTTPS (TLS 1.3) → Cloudflare Edge (`home.intelliflowautomation.com`) → Cloudflare Zero Trust Access → outbound `cloudflared` QUIC tunnel → `smarthouse-controller` / Grafana.
+- **Scoped Routes on `https://home.intelliflowautomation.com`** (root `intelliflowautomation.com` is untouched):
+  - Path `^/smarthouse` → `http://smarthouse-controller.smarthouse.svc.cluster.local:24867`
+  - Catch-all → `http://kube-prometheus-stack-grafana.monitoring.svc.cluster.local:80`
+  - SSH, Node-RED, MQTT, and PostgreSQL are **never** exposed through the tunnel.
+- **Authentication (Cloudflare Zero Trust Access — Free plan)**:
+  - Team domain: `wandering-king-7876.cloudflareaccess.com`, Self-Hosted application on `home.intelliflowautomation.com`.
+  - `Family` Allow policy restricted to allowlisted family email addresses (`aleks.ce267@gmail.com`, `oks2804@gmail.com`).
+  - Login method: **One-time PIN** (6-digit email code) — works natively in desktop/mobile browsers and inside Android `WebView` (unlike Google OAuth, which Google blocks inside embedded WebViews).
+  - Session duration: **1 month** (persisted via signed `CF_Authorization` JWT cookie). Unauthenticated requests receive `HTTP 302` to Cloudflare Access at the edge before ever reaching the home server.
 
 ### Telegram Voice Intercom Secrets (`smarthouse-secret` in namespace `smarthouse`)
 - `TELEGRAM_BOT_TOKEN` — single shared bot token.
