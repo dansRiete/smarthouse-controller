@@ -155,3 +155,9 @@ curl -X POST '192.168.0.201:24867/smarthouse/indications/influx-sync'
 # Partial resync (date range)
 curl -X POST '192.168.0.201:24867/smarthouse/indications/influx-sync?startDate=2025-10-17T00%3A00%3A00&endDate=2025-10-27T00%3A00%3A00'
 ```
+
+## Documentation
+
+- [UI Surfaces & Architecture](docs/ui-surfaces.md) — all 5 UI clients (`panel/`, `web/`, Linux tray/screensaver, Android app), HTTPS Traefik ingress, and Voice Intercom
+- [Event Logging](docs/event-logging.md)
+- [Watchdog Architecture](docs/watchdog_architecture.md)
