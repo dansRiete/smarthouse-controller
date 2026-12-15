@@ -54,8 +54,8 @@
   const el = {
     clockTime: document.getElementById('clockTime'),
     clockDate: document.getElementById('clockDate'),
+    androidMenuBtn: document.getElementById('androidMenuBtn'),
     outdoorBadge: document.getElementById('outdoorBadge'),
-    doorChip: document.getElementById('doorChip'),
     connDot: document.getElementById('connDot'),
     lastUpdated: document.getElementById('lastUpdated'),
     unitToggleBtn: document.getElementById('unitToggleBtn'),
@@ -549,7 +549,12 @@
       const wxIconHtml = d.weather && d.weather.icon
         ? `<span class="chip-wx-icon" aria-hidden="true">${weatherSvg(d.weather.icon, 18)}</span>`
         : '';
-      el.outdoorBadge.innerHTML = `${wxIconHtml}<span class="chip-dim">OUT</span> <span class="chip-hi">${fStr}°F</span> <span class="chip-dim">(${cStr}°C)</span>${humHtml}`;
+      if (IS_EMBED_ANDROID) {
+        const primaryTemp = state.useFahrenheit ? `${fStr}°F` : `${cStr}°C`;
+        el.outdoorBadge.innerHTML = `${wxIconHtml}<span class="chip-dim">OUT</span> <span class="chip-hi">${primaryTemp}</span>${humHtml}`;
+      } else {
+        el.outdoorBadge.innerHTML = `${wxIconHtml}<span class="chip-dim">OUT</span> <span class="chip-hi">${fStr}°F</span> <span class="chip-dim">(${cStr}°C)</span>${humHtml}`;
+      }
       if (d.weather && d.weather.condition) {
         const rainTxt = d.weather.todayRainProb != null ? ` · Rain ${d.weather.todayRainProb}%` : '';
         el.outdoorBadge.title = `${d.weather.condition}${rainTxt}`;
@@ -558,8 +563,6 @@
     } else {
       el.outdoorBadge.classList.add('hidden');
     }
-
-    renderDoorChip(d.balconyDoor);
 
     const refTempC = resolveDehRefTempC();
     const liveTempC = resolveLiveIndoorTempC();
@@ -735,21 +738,6 @@
     }
 
     renderIntercomIndicators(d.intercom);
-  }
-
-  function renderDoorChip(door) {
-    if (!door || door.open == null) {
-      el.doorChip.classList.add('hidden');
-      return;
-    }
-    el.doorChip.classList.remove('hidden');
-    if (door.open) {
-      el.doorChip.textContent = 'BALCONY OPEN';
-      el.doorChip.className = 'chip chip-door-open';
-    } else {
-      el.doorChip.textContent = 'BALCONY CLOSED';
-      el.doorChip.className = 'chip chip-door-closed';
-    }
   }
 
   function setDoorBannerFill(bannerEl, pct) {
@@ -1741,6 +1729,14 @@
   // Init
   if (IS_EMBED_ANDROID) {
     document.body.classList.add('embed-android');
+    if (el.androidMenuBtn) {
+      el.androidMenuBtn.classList.remove('hidden');
+      el.androidMenuBtn.addEventListener('click', () => {
+        if (window.SmartHouseAndroid && typeof window.SmartHouseAndroid.openDrawer === 'function') {
+          window.SmartHouseAndroid.openDrawer();
+        }
+      });
+    }
   }
   const host = window.location.hostname || '192.168.0.201';
   el.grafanaLink.href = window.location.protocol === 'https:'

@@ -1572,14 +1572,37 @@ html, body {
 }
 
 /* Android App Embedded Mode (?embed=android) */
+.android-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.12s ease;
+}
+
+.android-menu-btn:active {
+  transform: scale(0.92);
+}
+
+.brand-logo-sm {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  display: block;
+}
+
 body.embed-android .web-shell {
-  padding: 10px 12px 24px;
+  padding: 8px 12px 24px;
   gap: 12px;
 }
 
 body.embed-android .topbar {
   padding: 0;
-  gap: 8px;
+  gap: 6px;
 }
 
 body.embed-android .topbar-left,
@@ -1590,14 +1613,20 @@ body.embed-android .conn-group .last-updated {
 
 body.embed-android .topbar-right {
   width: 100%;
+  flex-wrap: nowrap;
   justify-content: flex-end;
-  gap: 8px;
+  align-items: center;
+  gap: 7px;
 }
 
 body.embed-android #outdoorBadge {
   margin-right: auto;
   font-size: 0.78rem;
   padding: 4px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 body.embed-android .card {

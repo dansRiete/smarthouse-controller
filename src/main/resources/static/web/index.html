@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
   <link rel="icon" type="image/png" href="../panel/logo.png?v=1">
-  <link rel="stylesheet" href="style.css?v=30">
+  <link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
   <div class="web-shell">
@@ -21,8 +21,10 @@
       </div>
 
       <div class="topbar-right">
+        <button id="androidMenuBtn" class="android-menu-btn hidden" type="button" title="Menu" aria-label="Open menu">
+          <img class="brand-logo-sm" src="../panel/logo.png?v=1" alt="SmartHouse" width="32" height="32">
+        </button>
         <span id="outdoorBadge" class="chip hidden">OUT --°</span>
-        <span id="doorChip" class="chip chip-door hidden">DOOR --</span>
         <div class="conn-group" title="Backend connection status">
           <span id="connDot" class="conn-dot conn-pending"></span>
           <span id="lastUpdated" class="last-updated">Connecting...</span>
@@ -289,6 +291,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=27"></script>
+  <script src="app.js?v=28"></script>
 </body>
 </html>
