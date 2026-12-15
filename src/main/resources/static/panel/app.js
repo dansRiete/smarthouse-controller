@@ -699,7 +699,8 @@
       el.dehCard.classList.toggle('state-on', isOn);
       el.dehCard.classList.toggle('alert-active', Boolean(d.dehBucketFullSuspected));
       el.dehBucketAlert.classList.toggle('hidden', !d.dehBucketFullSuspected);
-      el.dehQuietPill.classList.toggle('hidden', !isServerQuietHours(d.serverTimeLocal));
+      const isQuiet = isServerQuietHours(d.serverTimeLocal);
+      el.dehQuietPill.classList.toggle('hidden', !isQuiet);
 
       const rhHero = deh.actualRh != null ? Math.round(deh.actualRh) : null;
       const setRh = deh.setting != null ? Math.round(ahToRh(deh.setting, refTempC)) : null;
@@ -742,7 +743,7 @@
         (isOn || (ac && ac.state === 'ON')) ? 'DOWN' : 'UP'
       );
 
-      if (isOffLocked) {
+      if (isOffLocked || (!isOn && isQuiet)) {
         el.dehStatusPill.className = 'status-pill hidden';
       } else if (isOn) {
         el.dehStatusPill.textContent = 'RUNNING';
