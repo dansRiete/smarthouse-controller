@@ -96,7 +96,6 @@
     controlsView: document.getElementById('controlsView'),
     brandHomeBtn: document.getElementById('brandHomeBtn'),
     lightsBtn: document.getElementById('lightsBtn'),
-    lightsBadge: document.getElementById('lightsBadge'),
     lightsView: document.getElementById('lightsView'),
     lightsSummaryPill: document.getElementById('lightsSummaryPill'),
     lightsAutoPill: document.getElementById('lightsAutoPill'),
@@ -1424,10 +1423,6 @@
     const lit = state.lightsLitCount > 0;
     el.lightsBtn.classList.toggle('lamp-active', isOpen);
     el.lightsBtn.classList.toggle('lamp-lit', !isOpen && lit);
-    if (el.lightsBadge) {
-      el.lightsBadge.textContent = lit ? String(state.lightsLitCount) : '';
-      el.lightsBadge.classList.toggle('hidden', !lit);
-    }
   }
 
   function sliderTrackBackground(pct, isOn) {
@@ -1738,8 +1733,50 @@
     });
   }
   if (el.lightsBtn) {
+    let lightsHoldTimer = null;
+    let lightsLongPressFired = false;
+
+    const cancelLightsHold = () => {
+      if (lightsHoldTimer) {
+        clearTimeout(lightsHoldTimer);
+        lightsHoldTimer = null;
+      }
+      el.lightsBtn.classList.remove('lamp-holding');
+    };
+
+    el.lightsBtn.addEventListener('pointerdown', (e) => {
+      if (IS_EMBED_SCREENSAVER) return;
+      if (e.button != null && e.button !== 0) return;
+      lightsLongPressFired = false;
+      cancelLightsHold();
+      el.lightsBtn.classList.add('lamp-holding');
+      lightsHoldTimer = setTimeout(() => {
+        lightsHoldTimer = null;
+        lightsLongPressFired = true;
+        el.lightsBtn.classList.remove('lamp-holding');
+        if (navigator.vibrate) {
+          try { navigator.vibrate(25); } catch (_) {}
+        }
+        const nextAll = state.lightsLitCount > 0 ? 'OFF' : 'ON';
+        state.lightsLitCount = nextAll === 'ON'
+          ? ((state.lightsData && state.lightsData.totalCount) || 4)
+          : 0;
+        updateLightsButton();
+        sendLightCommand({ action: 'all', state: nextAll });
+      }, 500);
+    });
+
+    el.lightsBtn.addEventListener('pointerup', cancelLightsHold);
+    el.lightsBtn.addEventListener('pointerleave', cancelLightsHold);
+    el.lightsBtn.addEventListener('pointercancel', cancelLightsHold);
+    el.lightsBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
     el.lightsBtn.addEventListener('click', () => {
       if (IS_EMBED_SCREENSAVER) return;
+      if (lightsLongPressFired) {
+        lightsLongPressFired = false;
+        return;
+      }
       if (state.activeTab === 'lights') {
         closeLights();
       } else {
