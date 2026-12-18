@@ -4,12 +4,14 @@ import com.alexsoft.smarthouse.appliance.Appliance;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
 import com.alexsoft.smarthouse.appliance.ApplianceState;
 import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
+import com.alexsoft.smarthouse.core.PanelAuditService;
 import com.alexsoft.smarthouse.core.util.TempUtils;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
 import com.alexsoft.smarthouse.environment.WeatherForecastService;
 import com.alexsoft.smarthouse.intercom.VoiceMessageService;
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
@@ -53,6 +56,7 @@ public class PanelController {
     private final WeatherForecastService weatherForecastService;
     private final VoiceMessageService voiceMessageService;
     private final NodeRedLightsClient nodeRedLightsClient;
+    private final PanelAuditService panelAuditService;
     private final TempUtils tempUtils = new TempUtils();
 
     @GetMapping("/state")
@@ -81,22 +85,91 @@ public class PanelController {
     }
 
     @PostMapping("/lights")
-    public ResponseEntity<JsonNode> controlLights(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<JsonNode> controlLights(
+            @RequestBody(required = false) Map<String, Object> body,
+            @RequestParam(name = "requesterId", required = false) String requesterId,
+            HttpServletRequest request) {
+        Map<String, Object> payload = body != null ? body : Map.of();
+        Map<String, Object> forwardPayload = new LinkedHashMap<>(payload);
+        Object trigger = forwardPayload.remove("trigger");
+
         if (nodeRedLightsClient == null) {
+            auditLightsAction(payload, trigger, requesterId, request, false);
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         }
-        return nodeRedLightsClient.sendCommand(body != null ? body : Map.of())
+        Optional<JsonNode> result = nodeRedLightsClient.sendCommand(forwardPayload);
+        auditLightsAction(payload, trigger, requesterId, request, result.isPresent());
+        return result
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build());
     }
 
     @PostMapping("/balcony-door/recovery/cancel")
-    public ResponseEntity<PanelStateResponse> cancelBalconyDoorRecovery() {
+    public ResponseEntity<PanelStateResponse> cancelBalconyDoorRecovery(
+            @RequestParam(name = "requesterId", required = false) String requesterId,
+            HttpServletRequest request) {
         LocalDateTime utc = getUtc();
         if (balconyDoorClimateService != null) {
             balconyDoorClimateService.cancelRecovery(utc);
         }
+        if (panelAuditService != null) {
+            panelAuditService.recordAction(
+                    PanelAuditService.TYPE_BALCONY,
+                    "BALCONY-DOOR",
+                    "recovery.cancel",
+                    requesterId,
+                    request,
+                    Map.of()
+            );
+        }
         return ResponseEntity.ok(buildPanelState(utc));
+    }
+
+    @PostMapping("/audit")
+    public ResponseEntity<Void> recordUiAudit(
+            @RequestBody(required = false) PanelAuditRequest body,
+            @RequestParam(name = "requesterId", required = false) String requesterId,
+            HttpServletRequest request) {
+        if (panelAuditService != null && body != null && body.action() != null && !body.action().isBlank()) {
+            String effectiveRequester = (requesterId != null && !requesterId.isBlank()) ? requesterId : body.requesterId();
+            panelAuditService.recordUiAction(body.action(), body.device(), effectiveRequester, request, body.details());
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    private void auditLightsAction(Map<String, Object> payload,
+                                   Object trigger,
+                                   String requesterId,
+                                   HttpServletRequest request,
+                                   boolean success) {
+        if (panelAuditService == null) {
+            return;
+        }
+        String rawAction = payload.get("action") != null ? String.valueOf(payload.get("action")).trim() : "command";
+        Object rawDevice = payload.get("code") != null ? payload.get("code") : payload.get("id");
+        String device = (rawDevice != null && !String.valueOf(rawDevice).isBlank())
+                ? String.valueOf(rawDevice).trim()
+                : "ALL";
+        Map<String, Object> details = new LinkedHashMap<>();
+        if (payload.get("state") != null) {
+            details.put("state", payload.get("state"));
+        }
+        Object brightness = payload.get("brightnessPct") != null ? payload.get("brightnessPct") : payload.get("brightness");
+        if (brightness != null) {
+            details.put("brightnessPct", brightness);
+        }
+        if (trigger != null) {
+            details.put("trigger", trigger);
+        }
+        details.put("success", success);
+        panelAuditService.recordAction(
+                PanelAuditService.TYPE_LIGHTS,
+                device,
+                "lights." + rawAction,
+                requesterId,
+                request,
+                details
+        );
     }
 
     PanelStateResponse buildPanelState(LocalDateTime utc) {
@@ -354,6 +427,14 @@ public class PanelController {
             case "MASTER-BEDROOM" -> "Master Bedroom";
             default -> locationId;
         };
+    }
+
+    public record PanelAuditRequest(
+            String action,
+            String device,
+            String requesterId,
+            Map<String, Object> details
+    ) {
     }
 
     public record PanelStateResponse(

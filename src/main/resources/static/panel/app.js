@@ -4,7 +4,6 @@
   const POLL_MS = 5000;
   const MAX_BACKOFF_MS = 30000;
   const PIXEL_SHIFT_MS = 5 * 60 * 1000;
-  const REQUESTER_ID = 'wall-panel';
   const GRAFANA_PORT = 30300;
   const NODE_RED_PORT = 31880;
   const BRIGHTNESS_POLL_MS = 1500;
@@ -25,7 +24,24 @@
   const urlParams = new URLSearchParams(window.location.search);
   const IS_EMBED_SCREENSAVER = urlParams.get('embed') === 'screensaver';
   const IS_EMBED_DESKTOP = urlParams.get('embed') === 'desktop';
+  const REQUESTER_ID = (urlParams.get('requesterId') || '').trim()
+    || (IS_EMBED_DESKTOP ? 'linux-desktop' : (IS_EMBED_SCREENSAVER ? 'wall-screensaver' : 'wall-panel'));
   const PANEL_SENDER = (urlParams.get('sender') || '').trim() || 'Home Panel';
+
+  function auditUiAction(action, device = null, details = null) {
+    if (IS_EMBED_SCREENSAVER || !action) return;
+    try {
+      const payload = { action, requesterId: REQUESTER_ID };
+      if (device) payload.device = device;
+      if (details && Object.keys(details).length > 0) payload.details = details;
+      fetch(`audit?requesterId=${encodeURIComponent(REQUESTER_ID)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true
+      }).catch(() => {});
+    } catch (_) {}
+  }
   const EXTERNAL_HOST = (urlParams.get('host') || '').trim()
     || ((window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')
       ? '192.168.0.201'
@@ -870,7 +886,7 @@
   async function cancelAcHumidityRecovery() {
     el.acDoorCancelBtn.disabled = true;
     try {
-      const resp = await fetch('balcony-door/recovery/cancel', { method: 'POST' });
+      const resp = await fetch(`balcony-door/recovery/cancel?requesterId=${encodeURIComponent(REQUESTER_ID)}`, { method: 'POST' });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       state.data = await resp.json();
       render();
@@ -1023,6 +1039,7 @@
     el.lockModalTitle.textContent = `${applianceLabel(code)} Lock`;
     renderLockModalStatus();
     el.lockModal.classList.remove('hidden');
+    auditUiAction('lock_modal.open', code);
   }
 
   async function flushPendingLock(codeOverride) {
@@ -1076,6 +1093,9 @@
     }
     state.lockTargetCode = null;
     el.lockModal.classList.add('hidden');
+    if (code) {
+      auditUiAction('lock_modal.close', code);
+    }
   }
 
   function formatUtcYyyyMmDdHhMm(date) {
@@ -1391,6 +1411,10 @@
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     updateLightsButton();
     renderCharts();
+    auditUiAction('charts.open', 'CHARTS', {
+      mode: state.chartMode,
+      range: state.chartMode === 'out' ? state.outChartRange : state.chartRange
+    });
   }
 
   function closeCharts(keepHidden = false) {
@@ -1507,7 +1531,7 @@
 
   async function sendLightCommand(body) {
     try {
-      const resp = await fetch('lights', {
+      const resp = await fetch(`lights?requesterId=${encodeURIComponent(REQUESTER_ID)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -1539,6 +1563,7 @@
     fetchLights();
     clearInterval(state.lightsPollTimer);
     state.lightsPollTimer = setInterval(fetchLights, 3000);
+    auditUiAction('lights.open', 'LIGHTS', { litCount: state.lightsLitCount });
   }
 
   function closeLights(keepHidden = false) {
@@ -1679,10 +1704,14 @@
 
   function notifyTouchWake(force = false) {
     if (IS_EMBED_SCREENSAVER || IS_EMBED_DESKTOP) return;
+    const wasScreensaver = state.screensaverActive;
     const now = Date.now();
     state.localWakeUntil = now + 3500;
     setScreensaver(false);
     applyUiBrightness(state.activeUiBrightness);
+    if (wasScreensaver) {
+      auditUiAction('screensaver.wake', 'SCREEN');
+    }
 
     if (!force && now - state.lastWakeSentAt < WAKE_THROTTLE_MS) {
       return;
@@ -1727,8 +1756,10 @@
     el.brandHomeBtn.addEventListener('click', () => {
       if (state.activeTab === 'charts') {
         closeCharts();
+        auditUiAction('nav.home', 'NAV', { from: 'charts' });
       } else if (state.activeTab === 'lights') {
         closeLights();
+        auditUiAction('nav.home', 'NAV', { from: 'lights' });
       }
     });
   }
@@ -1762,7 +1793,7 @@
           ? ((state.lightsData && state.lightsData.totalCount) || 4)
           : 0;
         updateLightsButton();
-        sendLightCommand({ action: 'all', state: nextAll });
+        sendLightCommand({ action: 'all', state: nextAll, trigger: 'long-press' });
       }, 500);
     });
 
@@ -1779,19 +1810,20 @@
       }
       if (state.activeTab === 'lights') {
         closeLights();
+        auditUiAction('nav.home', 'NAV', { from: 'lights' });
       } else {
         openLights();
       }
     });
   }
   if (el.lightsAllOnBtn) {
-    el.lightsAllOnBtn.addEventListener('click', () => sendLightCommand({ action: 'all', state: 'ON' }));
+    el.lightsAllOnBtn.addEventListener('click', () => sendLightCommand({ action: 'all', state: 'ON', trigger: 'toolbar' }));
   }
   if (el.lightsAllOffBtn) {
-    el.lightsAllOffBtn.addEventListener('click', () => sendLightCommand({ action: 'all', state: 'OFF' }));
+    el.lightsAllOffBtn.addEventListener('click', () => sendLightCommand({ action: 'all', state: 'OFF', trigger: 'toolbar' }));
   }
   if (el.lightsUnlockBtn) {
-    el.lightsUnlockBtn.addEventListener('click', () => sendLightCommand({ action: 'unlock' }));
+    el.lightsUnlockBtn.addEventListener('click', () => sendLightCommand({ action: 'unlock', trigger: 'toolbar' }));
   }
   if (el.lightsGrid) {
     el.lightsGrid.addEventListener('click', (e) => {
@@ -1810,7 +1842,7 @@
         state.lightsData.litCount = state.lightsData.lights.filter(x => x.on).length;
         renderLights();
       }
-      sendLightCommand({ action: 'set', code, state: nextState });
+      sendLightCommand({ action: 'set', code, state: nextState, trigger: 'tile' });
     });
     el.lightsGrid.addEventListener('pointerdown', (e) => {
       if (e.target.closest('input[type="range"]')) {
@@ -1829,7 +1861,7 @@
       if (card) card.classList.add('is-on');
       clearTimeout(state.lightsSliderTimers[code]);
       state.lightsSliderTimers[code] = setTimeout(() => {
-        sendLightCommand({ action: 'set', code, state: 'ON', brightnessPct: pct });
+        sendLightCommand({ action: 'set', code, state: 'ON', brightnessPct: pct, trigger: 'slider' });
       }, 180);
     });
     el.lightsGrid.addEventListener('change', (e) => {
@@ -1839,7 +1871,7 @@
       const pct = Number(slider.value);
       clearTimeout(state.lightsSliderTimers[code]);
       state.lightsSliderDragging = false;
-      sendLightCommand({ action: 'set', code, state: 'ON', brightnessPct: pct });
+      sendLightCommand({ action: 'set', code, state: 'ON', brightnessPct: pct, trigger: 'slider' });
     });
     document.addEventListener('pointerup', () => {
       state.lightsSliderDragging = false;
@@ -1858,6 +1890,7 @@
       if (CHART_PANELS[mode]) {
         state.chartMode = mode;
         renderCharts();
+        auditUiAction('charts.mode', 'CHARTS', { mode });
       }
     });
   });
@@ -1880,6 +1913,7 @@
         state.chartRange = r;
         localStorage.setItem('panel.chartRange', r);
       }
+      auditUiAction('charts.range', 'CHARTS', { mode: state.chartMode, range: r });
     }
     closeRangeMenu();
     renderCharts();
@@ -1900,12 +1934,14 @@
   el.chartsRefreshBtn.addEventListener('click', () => {
     closeRangeMenu();
     renderCharts(true);
+    auditUiAction('charts.refresh', 'CHARTS', { mode: state.chartMode });
   });
 
   el.weatherCard.addEventListener('click', (e) => {
     if (e.target.closest('[data-wx-toggle]')) {
       state.weatherExpanded = !state.weatherExpanded;
       renderWeatherCardContent();
+      auditUiAction(state.weatherExpanded ? 'weather.expand' : 'weather.collapse', 'WEATHER');
     }
   });
 
@@ -1916,14 +1952,17 @@
     if (state.activeTab === 'charts' && state.showWeatherSidebar) {
       renderWeatherCardContent();
     }
+    auditUiAction('unit.toggle', 'UNIT', { unit: state.useFahrenheit ? 'F' : 'C' });
   });
 
   el.fsBtn.addEventListener('click', () => {
-    if (!document.fullscreenElement) {
+    const entering = !document.fullscreenElement;
+    if (entering) {
       document.documentElement.requestFullscreen?.().catch(() => {});
     } else {
       document.exitFullscreen?.().catch(() => {});
     }
+    auditUiAction('fullscreen.toggle', 'SCREEN', { entering });
   });
 
   el.acDownBtn.addEventListener('click', () => adjustAcSetting('-'));
@@ -2239,7 +2278,7 @@
 
   async function markVoicePlayed(id) {
     try {
-      await fetch(`voice-messages/${id}/played`, { method: 'POST' });
+      await fetch(`voice-messages/${id}/played?requesterId=${encodeURIComponent(REQUESTER_ID)}`, { method: 'POST' });
     } catch (_) {}
   }
 
@@ -2388,9 +2427,11 @@
     }
     renderIntercomRecipientPicker();
     fetchIntercomMessages();
+    auditUiAction('intercom.open', 'INTERCOM', preselectSenderName ? { sender: preselectSenderName } : null);
   }
 
   function closeIntercomModal() {
+    const wasOpen = state.intercomOpen;
     if (state.isRecording) {
       cancelRecording();
     }
@@ -2398,6 +2439,9 @@
     el.intercomModal.classList.add('hidden');
     if (state.data && state.data.intercom) {
       renderIntercomIndicators(state.data.intercom);
+    }
+    if (wasOpen) {
+      auditUiAction('intercom.close', 'INTERCOM');
     }
   }
 
@@ -2506,6 +2550,8 @@
       }, 250);
 
       recorder.start(250);
+      const target = selectedRecipientObj();
+      auditUiAction('intercom.record_start', 'INTERCOM', target ? { recipientId: target.id } : null);
     } catch (err) {
       cleanupRecorderMedia();
       showToast(`Mic error: ${err && err.message ? err.message : 'permission denied'}`);
@@ -2513,6 +2559,7 @@
   }
 
   function cancelRecording() {
+    const wasRecording = state.isRecording;
     const rec = state.mediaRecorder;
     if (rec && rec.state !== 'inactive') {
       rec.onstop = null;
@@ -2520,6 +2567,9 @@
     }
     state.recChunks = [];
     cleanupRecorderMedia();
+    if (wasRecording) {
+      auditUiAction('intercom.record_cancel', 'INTERCOM');
+    }
   }
 
   function sendRecording() {
@@ -2540,12 +2590,13 @@
       fd.append('audio', blob, `voice.${ext}`);
       fd.append('durationSeconds', String(durationSec));
       fd.append('sender', PANEL_SENDER);
+      fd.append('requesterId', REQUESTER_ID);
       if (recipient) {
         fd.append('recipientId', recipient.id);
       }
       try {
         showToast(recipient ? `Sending to ${recipient.name}…` : 'Saving voice message…');
-        const resp = await fetch('voice-messages', { method: 'POST', body: fd });
+        const resp = await fetch(`voice-messages?requesterId=${encodeURIComponent(REQUESTER_ID)}`, { method: 'POST', body: fd });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         showToast(recipient ? `Sent to ${recipient.name}` : 'Voice message saved');
         await fetchIntercomMessages();
@@ -2589,6 +2640,7 @@
       state.intercomDismissedId = id;
       stopVoicePlayback();
       markVoicePlayed(id).then(fetchState);
+      auditUiAction('intercom.dismiss', 'INTERCOM', { messageId: id });
     }
     el.voiceBanner.classList.add('hidden');
   });

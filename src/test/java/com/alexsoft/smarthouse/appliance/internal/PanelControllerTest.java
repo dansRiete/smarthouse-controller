@@ -4,15 +4,20 @@ import com.alexsoft.smarthouse.appliance.Appliance;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
 import com.alexsoft.smarthouse.appliance.ApplianceState;
 import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
+import com.alexsoft.smarthouse.core.PanelAuditService;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
 import com.alexsoft.smarthouse.environment.WeatherForecastService;
 import com.alexsoft.smarthouse.intercom.VoiceMessageService;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -26,6 +31,8 @@ import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -39,6 +46,7 @@ class PanelControllerTest {
   @Mock WeatherForecastService weatherForecastService;
   @Mock VoiceMessageService voiceMessageService;
   @Mock NodeRedLightsClient nodeRedLightsClient;
+  @Mock PanelAuditService panelAuditService;
 
   @InjectMocks PanelController panelController;
 
@@ -215,7 +223,7 @@ class PanelControllerTest {
   @Test
   void cancelBalconyDoorRecovery_delegatesToServiceAndReturnsFreshState() {
     when(applianceService.getAllAppliances()).thenReturn(List.of());
-    var response = panelController.cancelBalconyDoorRecovery();
+    var response = panelController.cancelBalconyDoorRecovery(null, null);
     verify(balconyDoorClimateService).cancelRecovery(any());
     assertThat(response.getStatusCode().is2xxSuccessful(), is(true));
     assertThat(response.getBody(), is(notNullValue()));
@@ -283,5 +291,75 @@ class PanelControllerTest {
     assertThat(state.lights().litCount(), is(5));
     assertThat(state.lights().totalCount(), is(9));
     assertThat(state.lights().anyLocked(), is(true));
+  }
+
+  @Test
+  void controlLights_stripsTriggerBeforeForwardingAndRecordsAudit() {
+    var okJson = JsonNodeFactory.instance.objectNode().put("litCount", 1);
+    when(nodeRedLightsClient.sendCommand(any())).thenReturn(Optional.of(okJson));
+    HttpServletRequest req = mock(HttpServletRequest.class);
+
+    var resp = panelController.controlLights(
+        Map.of("action", "set", "code", "LED_UNDER_TV", "state", "ON", "brightnessPct", 65, "trigger", "slider"),
+        "linux-desktop",
+        req);
+
+    assertThat(resp.getStatusCode().is2xxSuccessful(), is(true));
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<Map<String, Object>> fwdCaptor = ArgumentCaptor.forClass(Map.class);
+    verify(nodeRedLightsClient).sendCommand(fwdCaptor.capture());
+    assertThat(fwdCaptor.getValue().containsKey("trigger"), is(false));
+    assertThat(fwdCaptor.getValue().get("code"), is("LED_UNDER_TV"));
+
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<Map<String, Object>> auditCaptor = ArgumentCaptor.forClass(Map.class);
+    verify(panelAuditService).recordAction(
+        eq(PanelAuditService.TYPE_LIGHTS),
+        eq("LED_UNDER_TV"),
+        eq("lights.set"),
+        eq("linux-desktop"),
+        eq(req),
+        auditCaptor.capture());
+    assertThat(auditCaptor.getValue().get("state"), is("ON"));
+    assertThat(auditCaptor.getValue().get("brightnessPct"), is(65));
+    assertThat(auditCaptor.getValue().get("trigger"), is("slider"));
+    assertThat(auditCaptor.getValue().get("success"), is(true));
+  }
+
+  @Test
+  void cancelBalconyDoorRecovery_recordsBalconyAudit() {
+    when(applianceService.getAllAppliances()).thenReturn(List.of());
+    HttpServletRequest req = mock(HttpServletRequest.class);
+
+    var resp = panelController.cancelBalconyDoorRecovery("wall-panel", req);
+
+    assertThat(resp.getStatusCode().is2xxSuccessful(), is(true));
+    verify(balconyDoorClimateService).cancelRecovery(any());
+    verify(panelAuditService).recordAction(
+        eq(PanelAuditService.TYPE_BALCONY),
+        eq("BALCONY-DOOR"),
+        eq("recovery.cancel"),
+        eq("wall-panel"),
+        eq(req),
+        eq(Map.of()));
+  }
+
+  @Test
+  void recordUiAudit_delegatesValidPayloadAndIgnoresBlank() {
+    HttpServletRequest req = mock(HttpServletRequest.class);
+
+    var ok = panelController.recordUiAudit(
+        new PanelController.PanelAuditRequest("charts.open", "CHARTS", "android-app", Map.of("mode", "co2")),
+        "android-app",
+        req);
+    assertThat(ok.getStatusCode().value(), is(204));
+    verify(panelAuditService).recordUiAction("charts.open", "CHARTS", "android-app", req, Map.of("mode", "co2"));
+
+    var ignored = panelController.recordUiAudit(
+        new PanelController.PanelAuditRequest("  ", "NAV", "wall-panel", Map.of()),
+        "wall-panel",
+        req);
+    assertThat(ignored.getStatusCode().value(), is(204));
+    verify(panelAuditService, never()).recordUiAction(eq("  "), any(), any(), any(), any());
   }
 }

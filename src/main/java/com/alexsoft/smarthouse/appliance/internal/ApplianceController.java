@@ -7,6 +7,7 @@ import com.alexsoft.smarthouse.appliance.ApplianceState;
 import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.core.Event;
 import com.alexsoft.smarthouse.core.EventRepository;
+import com.alexsoft.smarthouse.core.PanelAuditService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -213,8 +214,7 @@ public class ApplianceController {
     }
 
     private static String extractIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        return (forwarded != null && !forwarded.isBlank()) ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
+        return PanelAuditService.extractClientIp(request);
     }
 
 

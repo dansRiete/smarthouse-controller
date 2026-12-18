@@ -197,7 +197,7 @@ function buildSampleWeather() {
   };
 }
 
-function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null }) {
+function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, search = '' }) {
   const html = readText(htmlPath);
   const js = readText(jsPath);
   const htmlIds = extractHtmlIds(html);
@@ -244,7 +244,7 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null }) 
   };
 
   const windowObj = {
-    location: { protocol: 'https:', hostname: '192.168.0.201', origin: 'https://192.168.0.201', search: '' },
+    location: { protocol: 'https:', hostname: '192.168.0.201', origin: 'https://192.168.0.201', search },
     history: { state: null, pushState(st) { this.state = st; }, back() {} },
     addEventListener(type, fn) { (winListeners[type] ||= []).push(fn); },
     scrollTo() {},
@@ -255,23 +255,27 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null }) 
     const method = (opts.method || 'GET').toUpperCase();
     const parsedBody = opts.body && typeof opts.body === 'string' ? JSON.parse(opts.body) : null;
     fetchCalls.push({ url, method, body: parsedBody });
-    if (url.endsWith('state')) {
+    const pathOnly = url.split('?')[0];
+    if (pathOnly.endsWith('state')) {
       const base = buildSampleState(currentLightsLit);
       return { ok: true, json: async () => (stateOverride ? stateOverride(base) : base) };
     }
-    if (url.endsWith('weather')) {
+    if (pathOnly.endsWith('weather')) {
       return { ok: true, json: async () => buildSampleWeather() };
     }
-    if (url.endsWith('lights')) {
+    if (pathOnly.endsWith('lights')) {
       if (method === 'POST' && parsedBody && parsedBody.action === 'all') {
         currentLightsLit = parsedBody.state === 'ON' ? 4 : 0;
       }
       return { ok: true, json: async () => buildSampleLights(currentLightsLit) };
     }
-    if (url.includes('voice-messages')) {
+    if (pathOnly.endsWith('audit')) {
+      return { ok: true, status: 204, json: async () => ({}) };
+    }
+    if (pathOnly.includes('voice-messages')) {
       return { ok: true, json: async () => ({ messages: [], recipients: [] }) };
     }
-    if (url.includes('/api/panel/brightness')) {
+    if (pathOnly.includes('/api/panel/brightness')) {
       return { ok: true, json: async () => ({ uiBrightness: 0.8, activeUiBrightness: 0.8, screensaver: false }) };
     }
     return { ok: true, json: async () => ({}) };
@@ -417,8 +421,10 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     await app.flushMicrotasks();
 
     assert.equal(lightsView.classList.contains('hidden'), true, 'Long press must NOT open Lights panel');
-    const offCall = app.fetchCalls.find(c => c.url === expectedLightsUrl && c.method === 'POST' && c.body?.action === 'all' && c.body?.state === 'OFF');
+    const offCall = app.fetchCalls.find(c => c.url.split('?')[0] === expectedLightsUrl && c.method === 'POST' && c.body?.action === 'all' && c.body?.state === 'OFF');
     assert.ok(offCall, 'Long press when lit must POST action=all state=OFF');
+    assert.equal(offCall.body.trigger, 'long-press', 'Long press must tag trigger=long-press');
+    assert.match(offCall.url, /requesterId=/, 'Lights POST must carry requesterId');
 
     // Long press while 0 lights are ON -> All ON
     lightsBtn.dispatch('pointerdown', { button: 0 });
@@ -428,7 +434,7 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     await app.flushMicrotasks();
 
     assert.equal(lightsView.classList.contains('hidden'), true, 'Second long press must NOT open Lights panel');
-    const onCall = app.fetchCalls.find(c => c.url === expectedLightsUrl && c.method === 'POST' && c.body?.action === 'all' && c.body?.state === 'ON');
+    const onCall = app.fetchCalls.find(c => c.url.split('?')[0] === expectedLightsUrl && c.method === 'POST' && c.body?.action === 'all' && c.body?.state === 'ON');
     assert.ok(onCall, 'Long press when all off must POST action=all state=ON');
   });
 
@@ -509,3 +515,34 @@ test('panel: no 30-second auto-return timer is scheduled when opening charts', a
   const has30sTimer = app.scheduledTimeouts.some(t => !t.cleared && t.ms === 30000);
   assert.equal(has30sTimer, false, 'Kiosk should not auto-return after 30s; only screensaver returns home');
 });
+
+for (const [label, htmlPath, jsPath, search, expectedRequester, expectedAuditPath] of [
+  ['kiosk wall-panel', PANEL_HTML_PATH, PANEL_JS_PATH, '', 'wall-panel', 'audit'],
+  ['linux desktop embed', PANEL_HTML_PATH, PANEL_JS_PATH, '?embed=desktop&sender=Linux', 'linux-desktop', 'audit'],
+  ['web browser', WEB_HTML_PATH, WEB_JS_PATH, '', 'web-desktop', '../panel/audit'],
+  ['android webview embed', WEB_HTML_PATH, WEB_JS_PATH, '?embed=android', 'android-app', '../panel/audit']
+]) {
+  test(`audit (${label}): tags requesterId=${expectedRequester} and logs UI actions without logging initial poll`, async () => {
+    const app = bootFrontend({ htmlPath, jsPath, search });
+    await app.flushMicrotasks();
+
+    const auditCalls = () => app.fetchCalls.filter(c => c.url.split('?')[0] === expectedAuditPath && c.method === 'POST');
+    assert.equal(auditCalls().length, 0, 'Initial background state poll must not emit UI audit events');
+
+    app.elementsById.get('unitToggleBtn').dispatch('click');
+    app.elementsById.get('outdoorBadge').dispatch('click');
+    await app.flushMicrotasks();
+    const co2Btn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'co2');
+    co2Btn.dispatch('click');
+    app.elementsById.get('lightsBtn').dispatch('click');
+    await app.flushMicrotasks();
+    app.elementsById.get('brandHomeBtn').dispatch('click');
+
+    const actions = auditCalls().map(c => c.body?.action);
+    assert.deepEqual(actions, ['unit.toggle', 'charts.open', 'charts.mode', 'lights.open', 'nav.home']);
+    for (const c of auditCalls()) {
+      assert.equal(c.body.requesterId, expectedRequester);
+      assert.ok(c.url.includes(`requesterId=${expectedRequester}`), `Expected requesterId=${expectedRequester} in ${c.url}`);
+    }
+  });
+}
