@@ -38,6 +38,7 @@ class PanelControllerTest {
   @Mock BalconyDoorClimateService balconyDoorClimateService;
   @Mock WeatherForecastService weatherForecastService;
   @Mock VoiceMessageService voiceMessageService;
+  @Mock NodeRedLightsClient nodeRedLightsClient;
 
   @InjectMocks PanelController panelController;
 
@@ -270,5 +271,17 @@ class PanelControllerTest {
     var resp = panelController.getWeatherForecast();
     assertThat(resp.getStatusCode().is2xxSuccessful(), is(true));
     assertThat(resp.getBody(), is(snap));
+  }
+
+  @Test
+  void buildPanelState_includesLightsSummary() {
+    when(applianceService.getAllAppliances()).thenReturn(List.of());
+    when(nodeRedLightsClient.getSummary()).thenReturn(new PanelController.LightsSummaryView(5, 9, true));
+
+    PanelController.PanelStateResponse state = panelController.buildPanelState(NOW);
+    assertThat(state.lights(), is(notNullValue()));
+    assertThat(state.lights().litCount(), is(5));
+    assertThat(state.lights().totalCount(), is(9));
+    assertThat(state.lights().anyLocked(), is(true));
   }
 }

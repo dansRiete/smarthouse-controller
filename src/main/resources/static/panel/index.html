@@ -10,7 +10,7 @@
   <title>SmartHouse Panel</title>
   <link rel="icon" type="image/png" href="logo.png?v=1">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=42">
+  <link rel="stylesheet" href="style.css?v=43">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -24,8 +24,13 @@
         </div>
       </div>
       <div class="topbar-right">
-        <button id="outdoorBadge" class="chip chip-muted chip-clickable hidden" type="button" title="View outdoor temp &amp; humidity charts">OUT --°</button>
-        <span id="connDot" class="conn-dot conn-pending" title="Connection status"></span>
+        <button id="lightsBtn" class="icon-btn icon-btn-lamp" type="button" title="Light Control" aria-label="Light Control">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18h6"/>
+            <path d="M10 22h4"/>
+            <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>
+          </svg>
+        </button>
         <button id="intercomBtn" class="icon-btn icon-btn-mic" type="button" title="Voice Messages / Intercom" aria-label="Voice Messages">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="9" y="2" width="6" height="12" rx="3"/>
@@ -36,6 +41,8 @@
           <span id="intercomDot" class="mic-unread-dot hidden"></span>
         </button>
         <button id="unitToggleBtn" class="icon-btn" type="button" title="Toggle °F / °C">°F</button>
+        <span id="connDot" class="conn-dot conn-pending" title="Connection status"></span>
+        <button id="outdoorBadge" class="chip chip-muted chip-clickable hidden" type="button" title="View outdoor temp &amp; humidity charts">OUT --°</button>
         <button id="fsBtn" class="icon-btn" type="button" title="Fullscreen">⛶</button>
       </div>
     </header>
@@ -207,6 +214,25 @@
         <div id="chartsGrid" class="charts-grid"></div>
       </div>
     </section>
+
+    <!-- Light Control Panel (opened by tapping the lamp button) -->
+    <section id="lightsView" class="lights-view hidden" aria-label="Light control">
+      <div class="lights-bar">
+        <div class="lights-title-group">
+          <span class="lights-heading">LIGHT CONTROL</span>
+          <span id="lightsSummaryPill" class="lights-summary">-- / -- ON</span>
+          <span id="lightsAutoPill" class="lights-auto-pill hidden">AUTO</span>
+        </div>
+        <div class="lights-actions">
+          <button id="lightsAllOnBtn" class="lights-act-btn lights-act-warm" type="button">All On</button>
+          <button id="lightsAllOffBtn" class="lights-act-btn" type="button">All Off</button>
+          <button id="lightsUnlockBtn" class="lights-act-btn" type="button">Auto / Unlock</button>
+        </div>
+      </div>
+      <div id="lightsGrid" class="lights-grid">
+        <div class="lights-loading">Loading lights…</div>
+      </div>
+    </section>
   </div>
 
   <!-- Cumulative Lock Modal -->
@@ -291,6 +317,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=46"></script>
+  <script src="app.js?v=47"></script>
 </body>
 </html>

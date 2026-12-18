@@ -65,6 +65,11 @@
     ssPos: { x: null, y: null },
     weatherForecast: null,
     weatherExpanded: false,
+    lightsData: null,
+    lightsLitCount: 0,
+    lightsPollTimer: null,
+    lightsSliderDragging: false,
+    lightsSliderTimers: {},
     weatherFetchedAt: 0,
     weatherLoading: false,
     intercomOpen: false,
@@ -90,6 +95,14 @@
     clockDate: document.getElementById('clockDate'),
     controlsView: document.getElementById('controlsView'),
     brandHomeBtn: document.getElementById('brandHomeBtn'),
+    lightsBtn: document.getElementById('lightsBtn'),
+    lightsView: document.getElementById('lightsView'),
+    lightsSummaryPill: document.getElementById('lightsSummaryPill'),
+    lightsAutoPill: document.getElementById('lightsAutoPill'),
+    lightsAllOnBtn: document.getElementById('lightsAllOnBtn'),
+    lightsAllOffBtn: document.getElementById('lightsAllOffBtn'),
+    lightsUnlockBtn: document.getElementById('lightsUnlockBtn'),
+    lightsGrid: document.getElementById('lightsGrid'),
     chartsView: document.getElementById('chartsView'),
     weatherCard: document.getElementById('weatherCard'),
     chartsGrid: document.getElementById('chartsGrid'),
@@ -584,6 +597,11 @@
     if (!d) return;
 
     el.unitToggleBtn.textContent = tempUnit();
+
+    if (d.lights && typeof d.lights.litCount === 'number') {
+      state.lightsLitCount = d.lights.litCount;
+      updateLightsButton();
+    }
 
     // Outdoor badge (P1): [svg] OUT 80°F (27°C) · 75% (21mg/m³)
     if (d.outdoor && d.outdoor.temp != null) {
@@ -1356,6 +1374,9 @@
   }
 
   function openChart(mode) {
+    if (state.activeTab === 'lights') {
+      closeLights(true);
+    }
     if (CHART_PANELS[mode]) {
       state.chartMode = mode;
     }
@@ -1368,21 +1389,169 @@
     el.controlsView.classList.add('hidden');
     el.chartsView.classList.remove('hidden');
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
+    updateLightsButton();
     renderCharts();
   }
 
-  function closeCharts() {
+  function closeCharts(keepHidden = false) {
     closeRangeMenu();
     state.weatherExpanded = false;
     state.showWeatherSidebar = false;
-    state.activeTab = 'controls';
-    el.controlsView.classList.remove('hidden');
+    if (!keepHidden) {
+      state.activeTab = 'controls';
+      el.controlsView.classList.remove('hidden');
+      if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
+    }
     el.chartsView.classList.add('hidden');
     el.chartsView.classList.remove('out-split');
     el.weatherCard.classList.add('hidden');
     el.weatherCard.innerHTML = '';
     el.chartsGrid.innerHTML = '';
-    if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
+    updateLightsButton();
+  }
+
+  function lightIconSvg(kind) {
+    if (kind === 'strip') {
+      return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="9" width="18" height="6" rx="3"/><circle cx="7.5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="16.5" cy="12" r="1" fill="currentColor"/></svg>';
+    }
+    return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>';
+  }
+
+  function updateLightsButton() {
+    if (!el.lightsBtn) return;
+    const isOpen = state.activeTab === 'lights';
+    const lit = state.lightsLitCount > 0;
+    el.lightsBtn.classList.toggle('lamp-active', isOpen);
+    el.lightsBtn.classList.toggle('lamp-lit', !isOpen && lit);
+  }
+
+  function sliderTrackBackground(pct, isOn) {
+    const p = Math.max(0, Math.min(100, Number(pct) || 0));
+    const fill = isOn ? '#fbbf24' : '#475569';
+    return `linear-gradient(90deg, ${fill} 0%, ${fill} ${p}%, var(--surface-elev) ${p}%, var(--surface-elev) 100%)`;
+  }
+
+  function renderLights() {
+    const data = state.lightsData;
+    if (!data || !Array.isArray(data.lights)) {
+      el.lightsGrid.innerHTML = '<div class="lights-loading">Loading lights…</div>';
+      return;
+    }
+    state.lightsLitCount = typeof data.litCount === 'number'
+      ? data.litCount
+      : data.lights.filter(l => l.on).length;
+    updateLightsButton();
+
+    el.lightsSummaryPill.textContent = `${state.lightsLitCount} / ${data.totalCount || data.lights.length} ON`;
+    el.lightsSummaryPill.classList.toggle('none-lit', state.lightsLitCount === 0);
+
+    if (data.outdoorLux != null || data.isDark != null) {
+      const modeTxt = data.isNight ? 'Night' : (data.isDark ? 'Dark' : 'Day');
+      const luxTxt = data.outdoorLux != null ? ` (${Math.round(data.outdoorLux)} lux)` : '';
+      el.lightsAutoPill.textContent = `AUTO · ${modeTxt}${luxTxt}`;
+      el.lightsAutoPill.classList.remove('hidden');
+    } else {
+      el.lightsAutoPill.classList.add('hidden');
+    }
+
+    el.lightsGrid.innerHTML = data.lights.map(l => {
+      const isOn = Boolean(l.on);
+      const pct = l.brightnessPct != null ? l.brightnessPct : 100;
+      const lockHtml = l.locked ? ' <span class="lamp-lock-tag">LOCKED</span>' : '';
+      const bottomHtml = l.dimmable
+        ? `
+          <div class="lamp-slider-wrap">
+            <input class="lamp-slider" type="range" min="1" max="100" value="${pct}" data-light-slider="${escapeHtml(l.code)}" style="background:${sliderTrackBackground(pct, isOn)}" aria-label="${escapeHtml(l.name)} brightness">
+          </div>
+          <span class="lamp-pct" data-light-pct="${escapeHtml(l.code)}">${isOn ? `${pct}%` : 'Off'}</span>
+        `
+        : `
+          <div class="lamp-switch-row">
+            <span class="lamp-switch-state">${isOn ? 'On' : 'Off'}</span>
+            <span>Switch</span>
+          </div>
+        `;
+      return `
+        <div class="lamp-card${isOn ? ' is-on' : ''}" data-light-card="${escapeHtml(l.code)}">
+          <div class="lamp-top">
+            <div class="lamp-id">
+              <div class="lamp-icon-wrap">${lightIconSvg(l.kind)}</div>
+              <div class="lamp-copy">
+                <div class="lamp-name">${escapeHtml(l.name)}</div>
+                <div class="lamp-room">${escapeHtml(l.room)}${lockHtml}</div>
+              </div>
+            </div>
+            <div class="lamp-toggle" aria-hidden="true"></div>
+          </div>
+          <div class="lamp-bottom">${bottomHtml}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function fetchLights() {
+    if (state.lightsSliderDragging) return;
+    try {
+      const resp = await fetch(`${API_BASE}/panel/lights`, { cache: 'no-store' });
+      if (resp.ok) {
+        state.lightsData = await resp.json();
+        if (state.activeTab === 'lights' && !state.lightsSliderDragging) {
+          renderLights();
+        } else if (state.lightsData && typeof state.lightsData.litCount === 'number') {
+          state.lightsLitCount = state.lightsData.litCount;
+          updateLightsButton();
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function sendLightCommand(body) {
+    try {
+      const resp = await fetch(`${API_BASE}/panel/lights`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (resp.ok) {
+        state.lightsData = await resp.json();
+        if (state.activeTab === 'lights' && !state.lightsSliderDragging) {
+          renderLights();
+        } else if (state.lightsData && typeof state.lightsData.litCount === 'number') {
+          state.lightsLitCount = state.lightsData.litCount;
+          updateLightsButton();
+        }
+      }
+    } catch (_) {}
+  }
+
+  function openLights() {
+    if (state.activeTab === 'charts') {
+      closeCharts(true);
+    }
+    state.activeTab = 'lights';
+    el.controlsView.classList.add('hidden');
+    el.lightsView.classList.remove('hidden');
+    if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
+    updateLightsButton();
+    if (state.lightsData) {
+      renderLights();
+    }
+    fetchLights();
+    clearInterval(state.lightsPollTimer);
+    state.lightsPollTimer = setInterval(fetchLights, 3000);
+  }
+
+  function closeLights(keepHidden = false) {
+    clearInterval(state.lightsPollTimer);
+    state.lightsPollTimer = null;
+    state.lightsSliderDragging = false;
+    el.lightsView.classList.add('hidden');
+    if (!keepHidden) {
+      state.activeTab = 'controls';
+      el.controlsView.classList.remove('hidden');
+      if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
+    }
+    updateLightsButton();
   }
 
   function applyUiBrightness(level) {
@@ -1463,8 +1632,10 @@
 
     if (active) {
       closeLockModal();
-      if (state.activeTab !== 'controls') {
+      if (state.activeTab === 'charts') {
         closeCharts();
+      } else if (state.activeTab === 'lights') {
+        closeLights();
       }
       renderScreensaverData();
       el.screensaverOverlay.classList.remove('hidden');
@@ -1556,12 +1727,86 @@
     el.brandHomeBtn.addEventListener('click', () => {
       if (state.activeTab === 'charts') {
         closeCharts();
+      } else if (state.activeTab === 'lights') {
+        closeLights();
       }
     });
   }
+  if (el.lightsBtn) {
+    el.lightsBtn.addEventListener('click', () => {
+      if (IS_EMBED_SCREENSAVER) return;
+      if (state.activeTab === 'lights') {
+        closeLights();
+      } else {
+        openLights();
+      }
+    });
+  }
+  if (el.lightsAllOnBtn) {
+    el.lightsAllOnBtn.addEventListener('click', () => sendLightCommand({ action: 'all', state: 'ON' }));
+  }
+  if (el.lightsAllOffBtn) {
+    el.lightsAllOffBtn.addEventListener('click', () => sendLightCommand({ action: 'all', state: 'OFF' }));
+  }
+  if (el.lightsUnlockBtn) {
+    el.lightsUnlockBtn.addEventListener('click', () => sendLightCommand({ action: 'unlock' }));
+  }
+  if (el.lightsGrid) {
+    el.lightsGrid.addEventListener('click', (e) => {
+      if (e.target.closest('input[type="range"]')) return;
+      const card = e.target.closest('[data-light-card]');
+      if (!card) return;
+      const code = card.getAttribute('data-light-card');
+      const light = state.lightsData && state.lightsData.lights
+        ? state.lightsData.lights.find(x => x.code === code)
+        : null;
+      const nextState = (light && light.on) ? 'OFF' : 'ON';
+      if (light) {
+        light.on = nextState === 'ON';
+        light.state = nextState;
+        light.locked = true;
+        state.lightsData.litCount = state.lightsData.lights.filter(x => x.on).length;
+        renderLights();
+      }
+      sendLightCommand({ action: 'set', code, state: nextState });
+    });
+    el.lightsGrid.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('input[type="range"]')) {
+        state.lightsSliderDragging = true;
+      }
+    });
+    el.lightsGrid.addEventListener('input', (e) => {
+      const slider = e.target.closest('[data-light-slider]');
+      if (!slider) return;
+      const code = slider.getAttribute('data-light-slider');
+      const pct = Number(slider.value);
+      slider.style.background = sliderTrackBackground(pct, true);
+      const pctEl = el.lightsGrid.querySelector(`[data-light-pct="${code}"]`);
+      if (pctEl) pctEl.textContent = `${pct}%`;
+      const card = slider.closest('.lamp-card');
+      if (card) card.classList.add('is-on');
+      clearTimeout(state.lightsSliderTimers[code]);
+      state.lightsSliderTimers[code] = setTimeout(() => {
+        sendLightCommand({ action: 'set', code, state: 'ON', brightnessPct: pct });
+      }, 180);
+    });
+    el.lightsGrid.addEventListener('change', (e) => {
+      const slider = e.target.closest('[data-light-slider]');
+      if (!slider) return;
+      const code = slider.getAttribute('data-light-slider');
+      const pct = Number(slider.value);
+      clearTimeout(state.lightsSliderTimers[code]);
+      state.lightsSliderDragging = false;
+      sendLightCommand({ action: 'set', code, state: 'ON', brightnessPct: pct });
+    });
+    document.addEventListener('pointerup', () => {
+      state.lightsSliderDragging = false;
+    });
+  }
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && state.activeTab === 'charts') {
-      closeCharts();
+    if (e.key === 'Escape') {
+      if (state.activeTab === 'charts') closeCharts();
+      else if (state.activeTab === 'lights') closeLights();
     }
   });
 

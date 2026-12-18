@@ -9,10 +9,13 @@ import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
 import com.alexsoft.smarthouse.environment.WeatherForecastService;
 import com.alexsoft.smarthouse.intercom.VoiceMessageService;
+import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -49,6 +52,7 @@ public class PanelController {
     private final BalconyDoorClimateService balconyDoorClimateService;
     private final WeatherForecastService weatherForecastService;
     private final VoiceMessageService voiceMessageService;
+    private final NodeRedLightsClient nodeRedLightsClient;
     private final TempUtils tempUtils = new TempUtils();
 
     @GetMapping("/state")
@@ -64,6 +68,26 @@ public class PanelController {
         return weatherForecastService.getLatestForecast()
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @GetMapping("/lights")
+    public ResponseEntity<JsonNode> getLights() {
+        if (nodeRedLightsClient == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
+        return nodeRedLightsClient.fetchLights()
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build());
+    }
+
+    @PostMapping("/lights")
+    public ResponseEntity<JsonNode> controlLights(@RequestBody Map<String, Object> body) {
+        if (nodeRedLightsClient == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
+        return nodeRedLightsClient.sendCommand(body != null ? body : Map.of())
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build());
     }
 
     @PostMapping("/balcony-door/recovery/cancel")
@@ -103,6 +127,7 @@ public class PanelController {
         OutdoorReadingView outdoor = buildOutdoorReading(utc);
         WeatherSummaryView weather = buildWeatherSummary();
         VoiceMessageService.IntercomSummary intercom = voiceMessageService != null ? voiceMessageService.getSummary() : null;
+        LightsSummaryView lights = nodeRedLightsClient != null ? nodeRedLightsClient.getSummary() : null;
         Double dehPowerWatts = resolveDehPowerWatts(deh, utc);
         boolean dehBucketFullSuspected = isDehBucketFullSuspected(deh, dehPowerWatts, utc);
         BalconyDoorView balconyDoor = buildBalconyDoorView(utc);
@@ -117,7 +142,8 @@ public class PanelController {
                 dehBucketFullSuspected,
                 balconyDoor,
                 weather,
-                intercom
+                intercom,
+                lights
         );
     }
 
@@ -340,7 +366,15 @@ public class PanelController {
             boolean dehBucketFullSuspected,
             BalconyDoorView balconyDoor,
             WeatherSummaryView weather,
-            VoiceMessageService.IntercomSummary intercom
+            VoiceMessageService.IntercomSummary intercom,
+            LightsSummaryView lights
+    ) {
+    }
+
+    public record LightsSummaryView(
+            int litCount,
+            int totalCount,
+            boolean anyLocked
     ) {
     }
 
