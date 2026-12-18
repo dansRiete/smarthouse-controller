@@ -10,11 +10,9 @@
   const BRIGHTNESS_POLL_MS = 1500;
   const WAKE_THROTTLE_MS = 3000;
   const CELSIUS_REVERT_MS = 10000;
-  const CHARTS_AUTO_RETURN_MS = 30 * 1000;
   const SCREENSAVER_MOVE_MS = 5 * 60 * 1000;
   const GRAFANA_DASHBOARD_PATH = '/d-solo/smarthouse-panel/smarthouse-panel';
-  const INDOOR_RANGES = new Set(['1h', '3h', '6h', '24h', '2d', '7d']);
-  const OUT_RANGES = new Set(['1h', '3h', '6h', '24h', '2d', '7d', '30d']);
+  const CHART_RANGES = new Set(['1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']);
   const CHART_PANELS = {
     temp: [1],
     ah: [2],
@@ -40,9 +38,9 @@
     data: null,
     activeTab: 'controls',
     chartMode: 'temp',
-    chartRange: INDOOR_RANGES.has(savedRange) ? savedRange : '6h',
-    outChartRange: OUT_RANGES.has(savedOutRange) ? savedOutRange : '2d',
-    chartsAutoReturnTimer: null,
+    chartRange: CHART_RANGES.has(savedRange) ? savedRange : '6h',
+    outChartRange: CHART_RANGES.has(savedOutRange) ? savedOutRange : '2d',
+    showWeatherSidebar: false,
     useFahrenheit: true,
     unitRevertTimer: null,
     backoffMs: POLL_MS,
@@ -91,9 +89,9 @@
     clockTime: document.getElementById('clockTime'),
     clockDate: document.getElementById('clockDate'),
     controlsView: document.getElementById('controlsView'),
+    brandHomeBtn: document.getElementById('brandHomeBtn'),
     chartsView: document.getElementById('chartsView'),
     weatherCard: document.getElementById('weatherCard'),
-    chartsBackBtn: document.getElementById('chartsBackBtn'),
     chartsGrid: document.getElementById('chartsGrid'),
     chartRangeDropdown: document.getElementById('chartRangeDropdown'),
     chartRangeBtn: document.getElementById('chartRangeBtn'),
@@ -1121,7 +1119,7 @@
       // Keep cached weather on transient error
     } finally {
       state.weatherLoading = false;
-      if (state.activeTab === 'charts' && state.chartMode === 'out') {
+      if (state.activeTab === 'charts' && state.showWeatherSidebar) {
         renderWeatherCardContent();
       }
     }
@@ -1304,7 +1302,6 @@
   }
 
   function syncChartButtons() {
-    const isOut = state.chartMode === 'out';
     const currentRange = activeChartRange();
     document.querySelectorAll('[data-chart-mode]').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-chart-mode') === state.chartMode);
@@ -1313,7 +1310,7 @@
       el.chartRangeBtn.textContent = currentRange;
     }
     if (el.chartRangeMenu) {
-      const ranges = Array.from(isOut ? OUT_RANGES : INDOOR_RANGES);
+      const ranges = Array.from(CHART_RANGES);
       el.chartRangeMenu.innerHTML = ranges
         .map(r => `<button type="button" class="range-menu-item${r === currentRange ? ' active' : ''}" role="option" aria-selected="${r === currentRange ? 'true' : 'false'}" data-chart-range="${r}">${r}</button>`)
         .join('');
@@ -1331,9 +1328,13 @@
       return;
     }
     const isOut = state.chartMode === 'out';
+    if (isOut) {
+      state.showWeatherSidebar = true;
+    }
+    const showWeather = Boolean(state.showWeatherSidebar);
     const panelIds = CHART_PANELS[state.chartMode] || [1];
-    el.chartsView.classList.toggle('out-split', isOut);
-    el.weatherCard.classList.toggle('hidden', !isOut);
+    el.chartsView.classList.toggle('out-split', showWeather);
+    el.weatherCard.classList.toggle('hidden', !showWeather);
     el.chartsGrid.classList.toggle('single', panelIds.length === 1);
     el.chartsGrid.classList.toggle('double', panelIds.length === 2);
     const range = activeChartRange();
@@ -1344,51 +1345,44 @@
       </div>
     `).join('');
     el.chartsGrid.innerHTML = framesHtml;
-    if (isOut) {
-      renderWeatherCardContent();
+    if (showWeather) {
+      if (forceReload || !el.weatherCard.innerHTML) {
+        renderWeatherCardContent();
+      }
       fetchWeatherForecast(forceReload);
     } else {
       state.weatherExpanded = false;
     }
   }
 
-  function clearChartsAutoReturn() {
-    clearTimeout(state.chartsAutoReturnTimer);
-    state.chartsAutoReturnTimer = null;
-  }
-
-  function scheduleChartsAutoReturn() {
-    clearChartsAutoReturn();
-    if (state.activeTab !== 'charts') return;
-    state.chartsAutoReturnTimer = setTimeout(() => {
-      state.chartsAutoReturnTimer = null;
-      if (state.activeTab === 'charts') {
-        closeCharts();
-      }
-    }, CHARTS_AUTO_RETURN_MS);
-  }
-
   function openChart(mode) {
     if (CHART_PANELS[mode]) {
       state.chartMode = mode;
     }
+    if (mode === 'out') {
+      state.showWeatherSidebar = true;
+    } else if (state.activeTab !== 'charts') {
+      state.showWeatherSidebar = false;
+    }
     state.activeTab = 'charts';
     el.controlsView.classList.add('hidden');
     el.chartsView.classList.remove('hidden');
+    if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     renderCharts();
-    scheduleChartsAutoReturn();
   }
 
   function closeCharts() {
-    clearChartsAutoReturn();
     closeRangeMenu();
     state.weatherExpanded = false;
+    state.showWeatherSidebar = false;
     state.activeTab = 'controls';
     el.controlsView.classList.remove('hidden');
     el.chartsView.classList.add('hidden');
     el.chartsView.classList.remove('out-split');
     el.weatherCard.classList.add('hidden');
+    el.weatherCard.innerHTML = '';
     el.chartsGrid.innerHTML = '';
+    if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
   }
 
   function applyUiBrightness(level) {
@@ -1470,7 +1464,7 @@
     if (active) {
       closeLockModal();
       if (state.activeTab !== 'controls') {
-        setActiveTab('controls');
+        closeCharts();
       }
       renderScreensaverData();
       el.screensaverOverlay.classList.remove('hidden');
@@ -1537,9 +1531,6 @@
   });
   document.addEventListener('pointerdown', () => {
     notifyTouchWake(false);
-    if (state.activeTab === 'charts') {
-      scheduleChartsAutoReturn();
-    }
   }, { passive: true });
   window.addEventListener('resize', () => {
     if (state.screensaverActive) {
@@ -1561,7 +1552,13 @@
     if (IS_EMBED_SCREENSAVER) return;
     openChart('out');
   });
-  el.chartsBackBtn.addEventListener('click', closeCharts);
+  if (el.brandHomeBtn) {
+    el.brandHomeBtn.addEventListener('click', () => {
+      if (state.activeTab === 'charts') {
+        closeCharts();
+      }
+    });
+  }
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && state.activeTab === 'charts') {
       closeCharts();
@@ -1574,7 +1571,6 @@
       if (CHART_PANELS[mode]) {
         state.chartMode = mode;
         renderCharts();
-        scheduleChartsAutoReturn();
       }
     });
   });
@@ -1582,7 +1578,6 @@
   el.chartRangeBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     toggleRangeMenu();
-    scheduleChartsAutoReturn();
   });
 
   el.chartRangeMenu.addEventListener('click', (e) => {
@@ -1590,18 +1585,17 @@
     if (!item) return;
     e.stopPropagation();
     const r = item.getAttribute('data-chart-range');
-    if (state.chartMode === 'out') {
-      if (OUT_RANGES.has(r)) {
+    if (CHART_RANGES.has(r)) {
+      if (state.chartMode === 'out') {
         state.outChartRange = r;
         localStorage.setItem('panel.outChartRange', r);
+      } else {
+        state.chartRange = r;
+        localStorage.setItem('panel.chartRange', r);
       }
-    } else if (INDOOR_RANGES.has(r)) {
-      state.chartRange = r;
-      localStorage.setItem('panel.chartRange', r);
     }
     closeRangeMenu();
     renderCharts();
-    scheduleChartsAutoReturn();
   });
 
   document.addEventListener('click', (e) => {
@@ -1619,14 +1613,12 @@
   el.chartsRefreshBtn.addEventListener('click', () => {
     closeRangeMenu();
     renderCharts(true);
-    scheduleChartsAutoReturn();
   });
 
   el.weatherCard.addEventListener('click', (e) => {
     if (e.target.closest('[data-wx-toggle]')) {
       state.weatherExpanded = !state.weatherExpanded;
       renderWeatherCardContent();
-      scheduleChartsAutoReturn();
     }
   });
 
@@ -1634,7 +1626,7 @@
     state.useFahrenheit = !state.useFahrenheit;
     scheduleFahrenheitRevert();
     render();
-    if (state.activeTab === 'charts' && state.chartMode === 'out') {
+    if (state.activeTab === 'charts' && state.showWeatherSidebar) {
       renderWeatherCardContent();
     }
   });

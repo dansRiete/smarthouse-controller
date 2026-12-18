@@ -11,8 +11,7 @@
   const GRAFANA_PORT = 30300;
   const GRAFANA_FULL_DASHBOARD_SLUG = '/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
   const GRAFANA_PANEL_PATH = '/d-solo/smarthouse-panel/smarthouse-panel';
-  const INDOOR_RANGES = new Set(['1h', '3h', '6h', '24h', '2d', '7d']);
-  const OUT_RANGES = new Set(['1h', '3h', '6h', '24h', '2d', '7d', '30d']);
+  const CHART_RANGES = new Set(['1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']);
   const CHART_PANELS = {
     temp: [1],
     ah: [2],
@@ -29,8 +28,9 @@
     data: null,
     activeTab: 'controls',
     chartMode: 'temp',
-    chartRange: INDOOR_RANGES.has(savedRange) ? savedRange : '6h',
-    outChartRange: OUT_RANGES.has(savedOutRange) ? savedOutRange : '24h',
+    chartRange: CHART_RANGES.has(savedRange) ? savedRange : '6h',
+    outChartRange: CHART_RANGES.has(savedOutRange) ? savedOutRange : '24h',
+    showWeatherSidebar: false,
     weatherForecast: null,
     weatherExpanded: false,
     weatherFetchedAt: 0,
@@ -129,9 +129,9 @@
     ventilatedAge: document.getElementById('ventilatedAge'),
 
     controlsView: document.getElementById('controlsView'),
+    brandHomeBtn: document.getElementById('brandHomeBtn'),
     chartsView: document.getElementById('chartsView'),
     weatherCard: document.getElementById('weatherCard'),
-    chartsBackBtn: document.getElementById('chartsBackBtn'),
     chartsGrid: document.getElementById('chartsGrid'),
     chartRangeDropdown: document.getElementById('chartRangeDropdown'),
     chartRangeBtn: document.getElementById('chartRangeBtn'),
@@ -1112,7 +1112,7 @@
       // Keep cached weather on transient error
     } finally {
       state.weatherLoading = false;
-      if (state.activeTab === 'charts' && state.chartMode === 'out') {
+      if (state.activeTab === 'charts' && state.showWeatherSidebar) {
         renderWeatherCardContent();
       }
     }
@@ -1295,7 +1295,6 @@
   }
 
   function syncChartButtons() {
-    const isOut = state.chartMode === 'out';
     const currentRange = activeChartRange();
     document.querySelectorAll('[data-chart-mode]').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-chart-mode') === state.chartMode);
@@ -1304,7 +1303,7 @@
       el.chartRangeBtn.textContent = currentRange;
     }
     if (el.chartRangeMenu) {
-      const ranges = Array.from(isOut ? OUT_RANGES : INDOOR_RANGES);
+      const ranges = Array.from(CHART_RANGES);
       el.chartRangeMenu.innerHTML = ranges
         .map(r => `<button type="button" class="range-menu-item${r === currentRange ? ' active' : ''}" role="option" aria-selected="${r === currentRange ? 'true' : 'false'}" data-chart-range="${r}">${r}</button>`)
         .join('');
@@ -1322,9 +1321,13 @@
       return;
     }
     const isOut = state.chartMode === 'out';
+    if (isOut) {
+      state.showWeatherSidebar = true;
+    }
+    const showWeather = Boolean(state.showWeatherSidebar);
     const panelIds = CHART_PANELS[state.chartMode] || [1];
-    el.chartsView.classList.toggle('out-split', isOut);
-    el.weatherCard.classList.toggle('hidden', !isOut);
+    el.chartsView.classList.toggle('out-split', showWeather);
+    el.weatherCard.classList.toggle('hidden', !showWeather);
     el.chartsGrid.classList.toggle('single', panelIds.length === 1);
     const range = activeChartRange();
     const bust = forceReload ? Date.now() : 0;
@@ -1334,8 +1337,10 @@
       </div>
     `).join('');
     el.chartsGrid.innerHTML = framesHtml;
-    if (isOut) {
-      renderWeatherCardContent();
+    if (showWeather) {
+      if (forceReload || !el.weatherCard.innerHTML) {
+        renderWeatherCardContent();
+      }
       fetchWeatherForecast(forceReload);
     } else {
       state.weatherExpanded = false;
@@ -1347,9 +1352,16 @@
       state.chartMode = mode;
     }
     const wasOpen = state.activeTab === 'charts';
+    if (mode === 'out') {
+      state.showWeatherSidebar = true;
+    } else if (!wasOpen) {
+      state.showWeatherSidebar = false;
+    }
     state.activeTab = 'charts';
     el.controlsView.classList.add('hidden');
     el.chartsView.classList.remove('hidden');
+    if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
+    if (el.androidMenuBtn) el.androidMenuBtn.classList.add('home-clickable');
     renderCharts();
     if (!wasOpen) {
       try {
@@ -1363,12 +1375,16 @@
     if (state.activeTab !== 'charts') return;
     closeRangeMenu();
     state.weatherExpanded = false;
+    state.showWeatherSidebar = false;
     state.activeTab = 'controls';
     el.controlsView.classList.remove('hidden');
     el.chartsView.classList.add('hidden');
     el.chartsView.classList.remove('out-split');
     el.weatherCard.classList.add('hidden');
+    el.weatherCard.innerHTML = '';
     el.chartsGrid.innerHTML = '';
+    if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
+    if (el.androidMenuBtn) el.androidMenuBtn.classList.remove('home-clickable');
     if (!fromPopState && history.state && history.state.smarthouseView === 'charts') {
       try {
         history.back();
@@ -1412,7 +1428,13 @@
   bindTileChartClick(el.dehCard, 'ah');
   bindTileChartClick(el.co2Card, 'co2');
   el.outdoorBadge.addEventListener('click', () => openChart('out'));
-  el.chartsBackBtn.addEventListener('click', () => closeCharts());
+  if (el.brandHomeBtn) {
+    el.brandHomeBtn.addEventListener('click', () => {
+      if (state.activeTab === 'charts') {
+        closeCharts();
+      }
+    });
+  }
 
   document.querySelectorAll('[data-chart-mode]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1434,14 +1456,14 @@
     if (!item) return;
     e.stopPropagation();
     const r = item.getAttribute('data-chart-range');
-    if (state.chartMode === 'out') {
-      if (OUT_RANGES.has(r)) {
+    if (CHART_RANGES.has(r)) {
+      if (state.chartMode === 'out') {
         state.outChartRange = r;
         localStorage.setItem('web.outChartRange', r);
+      } else {
+        state.chartRange = r;
+        localStorage.setItem('web.chartRange', r);
       }
-    } else if (INDOOR_RANGES.has(r)) {
-      state.chartRange = r;
-      localStorage.setItem('web.chartRange', r);
     }
     closeRangeMenu();
     renderCharts();
@@ -1475,7 +1497,7 @@
     state.useFahrenheit = !state.useFahrenheit;
     localStorage.setItem('web.useFahrenheit', String(state.useFahrenheit));
     render();
-    if (state.activeTab === 'charts' && state.chartMode === 'out') {
+    if (state.activeTab === 'charts' && state.showWeatherSidebar) {
       renderWeatherCardContent();
     }
   });
@@ -2062,6 +2084,10 @@
     if (el.androidMenuBtn) {
       el.androidMenuBtn.classList.remove('hidden');
       el.androidMenuBtn.addEventListener('click', () => {
+        if (state.activeTab === 'charts') {
+          closeCharts();
+          return;
+        }
         if (window.SmartHouseAndroid && typeof window.SmartHouseAndroid.openDrawer === 'function') {
           window.SmartHouseAndroid.openDrawer();
         }

@@ -315,28 +315,17 @@ html, body {
   color: var(--blue);
 }
 
-.back-btn {
-  background: var(--surface-elev);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  height: 34px;
-  padding: 0 13px;
-  font-size: 0.84rem;
-  font-weight: 600;
+.topbar-left.home-clickable {
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
 
-.back-btn:hover {
-  border-color: rgba(56, 189, 248, 0.45);
+.topbar-left.home-clickable:active .brand-logo {
+  transform: scale(0.92);
 }
 
-.back-btn:active {
-  transform: scale(0.96);
+.topbar-left.home-clickable .brand-logo {
+  transition: transform 0.12s ease, filter 0.15s ease;
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.35));
 }
 
 .seg-group {
