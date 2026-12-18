@@ -6,14 +6,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
-import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -31,18 +32,17 @@ public class NodeRedLightsClient {
 
     @Autowired
     public NodeRedLightsClient(
-            RestTemplateBuilder restTemplateBuilder,
             ObjectMapper objectMapper,
             @Value("${nodered.lightsUrl:http://nodered.smarthouse.svc.cluster.local:1880/api/panel/lights}") String lightsUrl
     ) {
-        this(
-                restTemplateBuilder
-                        .connectTimeout(Duration.ofSeconds(2))
-                        .readTimeout(Duration.ofSeconds(3))
-                        .build(),
-                objectMapper,
-                lightsUrl
-        );
+        this(buildNoKeepAliveRestTemplate(), objectMapper, lightsUrl);
+    }
+
+    private static RestTemplate buildNoKeepAliveRestTemplate() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(3000);
+        return new RestTemplate(factory);
     }
 
     NodeRedLightsClient(RestTemplate restTemplate, ObjectMapper objectMapper, String lightsUrl) {
@@ -53,7 +53,10 @@ public class NodeRedLightsClient {
 
     public Optional<JsonNode> fetchLights() {
         try {
-            String raw = restTemplate.getForObject(lightsUrl, String.class);
+            HttpHeaders headers = new HttpHeaders();
+            headers.set(HttpHeaders.CONNECTION, "close");
+            ResponseEntity<String> resp = restTemplate.exchange(lightsUrl, HttpMethod.GET, new HttpEntity<>(headers), String.class);
+            String raw = resp.getBody();
             if (raw == null || raw.isBlank()) {
                 return Optional.empty();
             }
@@ -70,6 +73,7 @@ public class NodeRedLightsClient {
         try {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set(HttpHeaders.CONNECTION, "close");
             HttpEntity<Map<String, Object>> req = new HttpEntity<>(body, headers);
             String raw = restTemplate.postForObject(lightsUrl, req, String.class);
             if (raw == null || raw.isBlank()) {
