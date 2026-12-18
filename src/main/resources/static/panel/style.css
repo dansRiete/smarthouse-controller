@@ -2023,9 +2023,9 @@ body.embed-desktop .wx-expand-btn {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(2, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  gap: 8px;
 }
 
 .lights-loading {
@@ -2038,13 +2038,14 @@ body.embed-desktop .wx-expand-btn {
 .lamp-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 9px 11px;
+  border-radius: 13px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   min-height: 0;
+  min-width: 0;
   cursor: pointer;
   user-select: none;
   transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
@@ -2071,9 +2072,9 @@ body.embed-desktop .wx-expand-btn {
 }
 
 .lamp-icon-wrap {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
   background: var(--surface-elev);
   border: 1px solid var(--border);
   display: inline-flex;
@@ -2095,7 +2096,7 @@ body.embed-desktop .wx-expand-btn {
 }
 
 .lamp-name {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 700;
   color: var(--text);
   white-space: nowrap;
@@ -2104,27 +2105,27 @@ body.embed-desktop .wx-expand-btn {
 }
 
 .lamp-room {
-  font-size: 0.64rem;
+  font-size: 0.6rem;
   color: var(--text-dim);
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   margin-top: 1px;
 }
 
 .lamp-lock-tag {
-  font-size: 0.56rem;
+  font-size: 0.52rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--amber);
   background: rgba(245, 158, 11, 0.16);
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 4px;
 }
 
 .lamp-toggle {
-  width: 36px;
-  height: 20px;
+  width: 32px;
+  height: 18px;
   border-radius: 999px;
   background: #1c2436;
   border: 1px solid var(--border);
@@ -2138,8 +2139,8 @@ body.embed-desktop .wx-expand-btn {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: #647087;
   transition: transform 0.15s ease, background-color 0.15s ease;
@@ -2151,7 +2152,7 @@ body.embed-desktop .wx-expand-btn {
 }
 
 .lamp-card.is-on .lamp-toggle::after {
-  transform: translateX(16px);
+  transform: translateX(14px);
   background: #fde047;
   box-shadow: 0 0 6px rgba(253, 224, 71, 0.75);
 }
