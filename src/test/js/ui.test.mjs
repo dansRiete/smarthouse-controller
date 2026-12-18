@@ -197,7 +197,7 @@ function buildSampleWeather() {
   };
 }
 
-function bootFrontend({ htmlPath, jsPath, litCount = 2 }) {
+function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null }) {
   const html = readText(htmlPath);
   const js = readText(jsPath);
   const htmlIds = extractHtmlIds(html);
@@ -256,7 +256,8 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2 }) {
     const parsedBody = opts.body && typeof opts.body === 'string' ? JSON.parse(opts.body) : null;
     fetchCalls.push({ url, method, body: parsedBody });
     if (url.endsWith('state')) {
-      return { ok: true, json: async () => buildSampleState(currentLightsLit) };
+      const base = buildSampleState(currentLightsLit);
+      return { ok: true, json: async () => (stateOverride ? stateOverride(base) : base) };
     }
     if (url.endsWith('weather')) {
       return { ok: true, json: async () => buildSampleWeather() };
@@ -467,6 +468,30 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     co2Btn.dispatch('click');
     assert.equal(chartsView.classList.contains('out-split'), true, 'Weather sidebar must remain visible on CO2 switch');
     assert.equal(weatherCard.classList.contains('hidden'), false, 'Weather card must not disappear on CO2 switch');
+  });
+
+  test(`${name}: hides redundant Locked button when AC or DEH is indefinitely turned OFF, keeps it for timed lock or unlocked`, async () => {
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.appliances.AC.state = 'OFF';
+        s.appliances.AC.locked = true;
+        s.appliances.AC.lockedUntilUtc = null;
+        s.appliances.AC.lockedRemainingSeconds = null;
+        s.appliances.DEH.state = 'OFF';
+        s.appliances.DEH.locked = true;
+        s.appliances.DEH.lockedUntilUtc = '2026-12-18T05:30:00';
+        s.appliances.DEH.lockedRemainingSeconds = 1800;
+        return s;
+      }
+    });
+    await app.flushMicrotasks();
+
+    assert.equal(app.elementsById.get('acOffBtn').classList.contains('is-off-locked'), true);
+    assert.equal(app.elementsById.get('acLockBtn').classList.contains('hidden'), true, 'Indefinitely OFF AC should hide Locked button');
+    assert.equal(app.elementsById.get('dehOffBtn').classList.contains('is-off-locked'), false);
+    assert.equal(app.elementsById.get('dehLockBtn').classList.contains('hidden'), false, 'Timed-locked DEH should still show Locked button');
   });
 }
 

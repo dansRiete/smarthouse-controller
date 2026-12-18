@@ -656,7 +656,7 @@
       el.acOffBtn.classList.toggle('is-off-locked', isOffLocked);
       el.acOffBtn.title = isOffLocked ? 'Resume AC auto control (unlock)' : 'Turn off AC and lock indefinitely';
 
-      renderLockButton(el.acLockBtn, el.acLockLabel, ac);
+      renderLockButton(el.acLockBtn, el.acLockLabel, ac, isOffLocked);
     }
 
     // Separate door banners on AC and DEH cards
@@ -761,7 +761,7 @@
       el.dehOffBtn.classList.toggle('is-off-locked', isOffLocked);
       el.dehOffBtn.title = isOffLocked ? 'Resume Dehumidifier auto control (unlock)' : 'Turn off Dehumidifier and lock indefinitely';
 
-      renderLockButton(el.dehLockBtn, el.dehLockLabel, deh);
+      renderLockButton(el.dehLockBtn, el.dehLockLabel, deh, isOffLocked);
     }
 
     const fan = d.appliances && d.appliances.FAN;
@@ -874,7 +874,8 @@
     }
   }
 
-  function renderLockButton(btn, label, appliance) {
+  function renderLockButton(btn, label, appliance, isOffLocked = false) {
+    btn.classList.toggle('hidden', Boolean(isOffLocked));
     if (appliance.locked) {
       const rem = formatDuration(appliance.lockedRemainingSeconds);
       label.textContent = rem ? `Locked ${rem}` : 'Locked';
