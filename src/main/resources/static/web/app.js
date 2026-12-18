@@ -1499,7 +1499,7 @@
   async function fetchLights() {
     if (state.lightsSliderDragging) return;
     try {
-      const resp = await fetch(`${API_BASE}/panel/lights`, { cache: 'no-store' });
+      const resp = await fetch('../panel/lights', { cache: 'no-store' });
       if (resp.ok) {
         state.lightsData = await resp.json();
         if (state.activeTab === 'lights' && !state.lightsSliderDragging) {
@@ -1514,7 +1514,7 @@
 
   async function sendLightCommand(body) {
     try {
-      const resp = await fetch(`${API_BASE}/panel/lights`, {
+      const resp = await fetch('../panel/lights', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
