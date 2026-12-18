@@ -66,6 +66,7 @@
     screensaverMoveTimer: null,
     ssPos: { x: null, y: null },
     weatherForecast: null,
+    weatherExpanded: false,
     weatherFetchedAt: 0,
     weatherLoading: false,
     intercomOpen: false,
@@ -1123,11 +1124,82 @@
     return state.weatherForecast;
   }
 
+  function windArrowSvg(deg, size = 11) {
+    if (deg == null || !Number.isFinite(deg)) return '';
+    // Meteorological convention: wind from `deg` blows toward `deg + 180`
+    const rot = Math.round(((deg + 180) % 360 + 360) % 360);
+    return `<svg class="wx-wind-arrow" width="${size}" height="${size}" viewBox="0 0 16 16" style="transform:rotate(${rot}deg)" aria-hidden="true"><path d="M8 2L12.5 13L8 10.6L3.5 13L8 2Z" fill="currentColor"/></svg>`;
+  }
+
+  function wxAhClass(ahGm3) {
+    if (ahGm3 == null || !Number.isFinite(ahGm3)) return 'wx-ah-mid';
+    if (ahGm3 < 14) return 'wx-ah-dry';
+    if (ahGm3 >= 17) return 'wx-ah-muggy';
+    return 'wx-ah-mid';
+  }
+
+  function fmtWxAh(ahGm3) {
+    if (ahGm3 == null || !Number.isFinite(ahGm3)) return '--';
+    return `${Math.round(ahGm3)}g`;
+  }
+
   function buildWeatherCardHtml(wx) {
     if (!wx || !wx.current) {
       return `<div class="wx-loading">Loading weather forecast…</div>`;
     }
     const c = wx.current;
+    const allDaily = wx.daily || [];
+    const canExpand = allDaily.length > 5;
+    const expanded = Boolean(state.weatherExpanded && canExpand);
+    const visibleDaily = expanded ? allDaily : allDaily.slice(0, 5);
+
+    const mins = visibleDaily.map(x => x.minC).filter(v => v != null);
+    const maxs = visibleDaily.map(x => x.maxC).filter(v => v != null);
+    const globalMin = mins.length ? Math.min(...mins) : 15;
+    const globalMax = maxs.length ? Math.max(...maxs) : 30;
+    const span = Math.max(1, globalMax - globalMin);
+
+    const icoSize = expanded ? 15 : 18;
+    const arrowSize = expanded ? 10 : 11;
+    const dailyHtml = visibleDaily.map((day, idx) => {
+      const rain = day.rainProb != null ? day.rainProb : 0;
+      const rainCls = rain >= 40 ? 'wx-rain-hi' : 'wx-rain-lo';
+      const leftPct = day.minC != null ? Math.max(0, Math.min(100, ((day.minC - globalMin) / span) * 100)) : 0;
+      const rightPct = day.maxC != null ? Math.max(leftPct + 6, Math.min(100, ((day.maxC - globalMin) / span) * 100)) : 100;
+      const widthPct = Math.max(8, rightPct - leftPct);
+      const ahStr = fmtWxAh(day.ahGm3);
+      const ahCls = wxAhClass(day.ahGm3);
+      const windVal = day.windMph != null ? Math.round(day.windMph) : '--';
+      const windHtml = `${windArrowSvg(day.windDirDeg, arrowSize)}<span>${windVal}</span>`;
+      const weekSep = (expanded && idx === 7)
+        ? `<div class="wx-week-sep">EXTENDED OUTLOOK</div>`
+        : '';
+      return `${weekSep}
+        <div class="wx-day-row">
+          <span class="wx-day-name">${escapeHtml(day.dayLabel)}</span>
+          <span class="wx-day-ico">${weatherSvg(day.icon, icoSize)}</span>
+          <span class="wx-day-rain ${rainCls}">${rain}%</span>
+          <span class="wx-day-lo">${fmtWxTemp(day.minC)}</span>
+          <div class="wx-range-track">
+            <div class="wx-range-fill" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></div>
+          </div>
+          <span class="wx-day-hi">${fmtWxTemp(day.maxC)}</span>
+          <span class="wx-day-ah ${ahCls}">${ahStr}</span>
+          <span class="wx-day-wind">${windHtml}</span>
+        </div>
+      `;
+    }).join('');
+
+    if (expanded) {
+      return `
+        <div class="wx-col-hdr">
+          <span>Day</span><span></span><span>Rain</span><span>Lo</span><span></span><span>Hi</span><span>AH</span><span>Wind</span>
+        </div>
+        <div class="wx-daily wx-daily-expanded">${dailyHtml}</div>
+        <button type="button" class="wx-expand-btn" data-wx-toggle="1">▴ Back to today</button>
+      `;
+    }
+
     const unit = tempUnit();
     const curTemp = c.tempC != null ? Math.round(state.useFahrenheit ? cToF(c.tempC) : c.tempC) : '--';
     const feelsStr = fmtWxTemp(c.feelsLikeC);
@@ -1135,15 +1207,17 @@
     const loStr = fmtWxTemp(c.todayLowC);
 
     const metaParts = [];
+    if (c.ahGm3 != null) {
+      metaParts.push(`<span class="wx-meta-item">AH <strong class="${wxAhClass(c.ahGm3)}">${fmtWxAh(c.ahGm3)}</strong></span>`);
+    }
     if (c.windMph != null) {
-      const dir = c.windDir ? ` ${escapeHtml(c.windDir)}` : '';
-      metaParts.push(`Wind ${Math.round(c.windMph)} mph${dir}`);
+      metaParts.push(`<span class="wx-meta-item wx-meta-wind">${windArrowSvg(c.windDirDeg, 11)} ${Math.round(c.windMph)} mph</span>`);
     }
     if (c.uvMax != null) {
-      metaParts.push(`UV ${Math.round(c.uvMax)}`);
+      metaParts.push(`<span class="wx-meta-item">UV ${Math.round(c.uvMax)}</span>`);
     }
     if (c.sunset) {
-      metaParts.push(`Sunset ${escapeHtml(c.sunset)}`);
+      metaParts.push(`<span class="wx-meta-item">Sunset ${escapeHtml(c.sunset)}</span>`);
     }
 
     const hourlyHtml = (wx.hourly || []).map(h => {
@@ -1159,32 +1233,9 @@
       `;
     }).join('');
 
-    const daily = wx.daily || [];
-    const mins = daily.map(x => x.minC).filter(v => v != null);
-    const maxs = daily.map(x => x.maxC).filter(v => v != null);
-    const globalMin = mins.length ? Math.min(...mins) : 15;
-    const globalMax = maxs.length ? Math.max(...maxs) : 30;
-    const span = Math.max(1, globalMax - globalMin);
-
-    const dailyHtml = daily.map(day => {
-      const rain = day.rainProb != null ? day.rainProb : 0;
-      const rainCls = rain >= 40 ? 'wx-rain-hi' : 'wx-rain-lo';
-      const leftPct = day.minC != null ? Math.max(0, Math.min(100, ((day.minC - globalMin) / span) * 100)) : 0;
-      const rightPct = day.maxC != null ? Math.max(leftPct + 6, Math.min(100, ((day.maxC - globalMin) / span) * 100)) : 100;
-      const widthPct = Math.max(8, rightPct - leftPct);
-      return `
-        <div class="wx-day-row">
-          <span class="wx-day-name">${escapeHtml(day.dayLabel)}</span>
-          <span class="wx-day-ico">${weatherSvg(day.icon, 18)}</span>
-          <span class="wx-day-rain ${rainCls}">${rain}%</span>
-          <span class="wx-day-lo">${fmtWxTemp(day.minC)}</span>
-          <div class="wx-range-track">
-            <div class="wx-range-fill" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></div>
-          </div>
-          <span class="wx-day-hi">${fmtWxTemp(day.maxC)}</span>
-        </div>
-      `;
-    }).join('');
+    const toggleBtn = canExpand
+      ? `<button type="button" class="wx-expand-btn" data-wx-toggle="1">${allDaily.length}-day forecast ▾</button>`
+      : '';
 
     return `
       <div class="wx-hero">
@@ -1196,18 +1247,21 @@
             <div class="wx-hero-sub">Feels ${feelsStr} · H ${hiStr} L ${loStr}</div>
           </div>
         </div>
-        <div class="wx-meta-line">${metaParts.join('  ·  ')}</div>
+        <div class="wx-meta-line">${metaParts.join('<span class="wx-meta-sep">·</span>')}</div>
       </div>
       <div class="wx-divider"></div>
       <div class="wx-hourly">${hourlyHtml}</div>
       <div class="wx-divider"></div>
       <div class="wx-daily">${dailyHtml}</div>
+      ${toggleBtn}
     `;
   }
 
   function renderWeatherCardContent() {
     const card = el.chartsGrid.querySelector('.weather-card');
     if (card) {
+      const canExpand = Boolean(state.weatherForecast && (state.weatherForecast.daily || []).length > 5);
+      card.classList.toggle('expanded', Boolean(state.weatherExpanded && canExpand));
       card.innerHTML = buildWeatherCardHtml(state.weatherForecast);
     }
   }
@@ -1269,12 +1323,15 @@
       </div>
     `).join('');
     if (isOut) {
+      const canExpand = Boolean(state.weatherForecast && (state.weatherForecast.daily || []).length > 5);
+      const expCls = (state.weatherExpanded && canExpand) ? ' expanded' : '';
       el.chartsGrid.innerHTML = `
-        <aside class="weather-card" aria-label="Local weather forecast">${buildWeatherCardHtml(state.weatherForecast)}</aside>
+        <aside class="weather-card${expCls}" aria-label="Local weather forecast">${buildWeatherCardHtml(state.weatherForecast)}</aside>
         ${framesHtml}
       `;
       fetchWeatherForecast(forceReload);
     } else {
+      state.weatherExpanded = false;
       el.chartsGrid.innerHTML = framesHtml;
     }
   }
@@ -1308,6 +1365,7 @@
 
   function closeCharts() {
     clearChartsAutoReturn();
+    state.weatherExpanded = false;
     state.activeTab = 'controls';
     el.controlsView.classList.remove('hidden');
     el.chartsView.classList.add('hidden');
@@ -1522,6 +1580,14 @@
   el.chartsRefreshBtn.addEventListener('click', () => {
     renderCharts(true);
     scheduleChartsAutoReturn();
+  });
+
+  el.chartsGrid.addEventListener('click', (e) => {
+    if (e.target.closest('[data-wx-toggle]')) {
+      state.weatherExpanded = !state.weatherExpanded;
+      renderWeatherCardContent();
+      scheduleChartsAutoReturn();
+    }
   });
 
   el.unitToggleBtn.addEventListener('click', () => {

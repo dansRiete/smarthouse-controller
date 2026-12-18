@@ -256,8 +256,8 @@ class PanelControllerTest {
   void buildPanelState_includesWeatherSummaryAndWeatherEndpointReturnsSnapshot() {
     when(applianceService.getAllAppliances()).thenReturn(List.of());
     var current = new WeatherForecastService.CurrentWeather(
-        24.6, 25.0, 78, 2, "Partly Cloudy", "partly", true,
-        9.0, "SE", 5.5, 27.0, 22.0, 25, 2, "partly", "6:58 AM", "5:30 PM");
+        24.6, 25.0, 78, 17.6, 2, "Partly Cloudy", "partly", true,
+        9.0, "SE", 135.0, 5.5, 27.0, 22.0, 25, 2, "partly", "6:58 AM", "5:30 PM");
     var snap = new WeatherForecastService.WeatherForecastSnapshot(NOW, current, List.of(), List.of());
     when(weatherForecastService.getLatestForecast()).thenReturn(Optional.of(snap));
 

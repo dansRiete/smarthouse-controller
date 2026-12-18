@@ -20,8 +20,10 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -108,12 +110,12 @@ public class WeatherForecastService {
                 .queryParam("latitude", String.format(Locale.US, "%.4f", latitude))
                 .queryParam("longitude", String.format(Locale.US, "%.4f", longitude))
                 .queryParam("current", "temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,precipitation")
-                .queryParam("hourly", "temperature_2m,precipitation_probability,weather_code,is_day")
-                .queryParam("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset")
+                .queryParam("hourly", "temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,is_day")
+                .queryParam("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset,wind_speed_10m_max,wind_direction_10m_dominant")
                 .queryParam("temperature_unit", "celsius")
                 .queryParam("wind_speed_unit", "mph")
                 .queryParam("timezone", timezoneId)
-                .queryParam("forecast_days", 6)
+                .queryParam("forecast_days", 16)
                 .build()
                 .encode()
                 .toUri();
@@ -133,10 +135,18 @@ public class WeatherForecastService {
         Double curTempC = nullableDouble(cur.path("temperature_2m"));
         Double feelsC = nullableDouble(cur.path("apparent_temperature"));
         Integer curRh = nullableInt(cur.path("relative_humidity_2m"));
+        Double curAhGm3 = calculateAhGm3(curTempC, curRh != null ? curRh.doubleValue() : null);
         Double windMph = nullableDouble(cur.path("wind_speed_10m"));
-        String windDir = toCompass(nullableDouble(cur.path("wind_direction_10m")));
+        Double windDirDeg = nullableDouble(cur.path("wind_direction_10m"));
+        String windDir = toCompass(windDirDeg);
 
-        // Daily forecast (up to 5 days starting today)
+        // Precompute daily mean absolute humidity (g/m3) from hourly temperature + relative humidity
+        JsonNode hTimes = hourly.path("time");
+        JsonNode hTemps = hourly.path("temperature_2m");
+        JsonNode hRhs = hourly.path("relative_humidity_2m");
+        Map<String, Double> dailyAhByDate = computeDailyMeanAh(hTimes, hTemps, hRhs);
+
+        // Daily forecast (up to 16 days starting today)
         List<DailyPoint> dailyList = new ArrayList<>();
         JsonNode dTimes = daily.path("time");
         JsonNode dCodes = daily.path("weather_code");
@@ -146,6 +156,8 @@ public class WeatherForecastService {
         JsonNode dUv = daily.path("uv_index_max");
         JsonNode dSunrise = daily.path("sunrise");
         JsonNode dSunset = daily.path("sunset");
+        JsonNode dWindMax = daily.path("wind_speed_10m_max");
+        JsonNode dWindDir = daily.path("wind_direction_10m_dominant");
 
         Double todayHighC = null;
         Double todayLowC = null;
@@ -156,13 +168,19 @@ public class WeatherForecastService {
         Integer todayCode = null;
         String todayIcon = null;
 
-        int dCount = dTimes.isArray() ? Math.min(5, dTimes.size()) : 0;
+        int dCount = dTimes.isArray() ? Math.min(16, dTimes.size()) : 0;
         for (int i = 0; i < dCount; i++) {
             String dateIso = dTimes.get(i).asText();
-            int code = dCodes.isArray() && i < dCodes.size() ? dCodes.get(i).asInt(0) : 0;
             Double maxC = dMax.isArray() && i < dMax.size() ? nullableDouble(dMax.get(i)) : null;
             Double minC = dMin.isArray() && i < dMin.size() ? nullableDouble(dMin.get(i)) : null;
+            if (maxC == null && minC == null) {
+                continue;
+            }
+            int code = dCodes.isArray() && i < dCodes.size() ? dCodes.get(i).asInt(0) : 0;
             Integer rainProb = dRain.isArray() && i < dRain.size() ? nullableInt(dRain.get(i)) : null;
+            Double dayWindMph = dWindMax.isArray() && i < dWindMax.size() ? nullableDouble(dWindMax.get(i)) : null;
+            Double dayWindDirDeg = dWindDir.isArray() && i < dWindDir.size() ? nullableDouble(dWindDir.get(i)) : null;
+            Double dayAhGm3 = dailyAhByDate.get(dateIso);
             String dayLabel = formatDayLabel(dateIso, i);
             String icon = wmoToIcon(code, true);
             String cond = wmoToCondition(code);
@@ -177,15 +195,13 @@ public class WeatherForecastService {
                 sunriseStr = dSunrise.isArray() && i < dSunrise.size() ? formatSunTime(dSunrise.get(i).asText()) : null;
                 sunsetStr = dSunset.isArray() && i < dSunset.size() ? formatSunTime(dSunset.get(i).asText()) : null;
             }
-            dailyList.add(new DailyPoint(dateIso, dayLabel, code, cond, icon, minC, maxC, rainProb));
+            dailyList.add(new DailyPoint(dateIso, dayLabel, code, cond, icon, minC, maxC, rainProb, dayAhGm3, dayWindMph, dayWindDirDeg));
         }
 
         // Hourly forecast: pick 6 slots starting from current local hour, every 3 hours (Now, +3h, +6h, +9h, +12h, +15h)
         List<HourlyPoint> hourlyList = new ArrayList<>();
         LocalDateTime nowLocal = parseCurrentLocalTime(cur.path("time").asText(null), fetchedAtUtc, zone)
                 .withMinute(0).withSecond(0).withNano(0);
-        JsonNode hTimes = hourly.path("time");
-        JsonNode hTemps = hourly.path("temperature_2m");
         JsonNode hRain = hourly.path("precipitation_probability");
         JsonNode hCodes = hourly.path("weather_code");
         JsonNode hIsDay = hourly.path("is_day");
@@ -221,12 +237,14 @@ public class WeatherForecastService {
                 curTempC,
                 feelsC,
                 curRh,
+                curAhGm3,
                 curCode,
                 wmoToCondition(curCode),
                 wmoToIcon(curCode, curIsDay),
                 curIsDay,
                 windMph,
                 windDir,
+                windDirDeg,
                 todayUvMax,
                 todayHighC,
                 todayLowC,
@@ -265,10 +283,48 @@ public class WeatherForecastService {
         }
         try {
             LocalDate d = LocalDate.parse(dateIso);
-            return d.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.US);
+            return d.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.US) + " " + d.getDayOfMonth();
         } catch (Exception e) {
             return dateIso;
         }
+    }
+
+    private Map<String, Double> computeDailyMeanAh(JsonNode hTimes, JsonNode hTemps, JsonNode hRhs) {
+        Map<String, double[]> accum = new HashMap<>();
+        if (hTimes == null || !hTimes.isArray() || hTemps == null || !hTemps.isArray() || hRhs == null || !hRhs.isArray()) {
+            return Map.of();
+        }
+        int len = Math.min(hTimes.size(), Math.min(hTemps.size(), hRhs.size()));
+        for (int i = 0; i < len; i++) {
+            String tIso = hTimes.get(i).asText(null);
+            if (tIso == null || tIso.length() < 10) {
+                continue;
+            }
+            Double ah = calculateAhGm3(nullableDouble(hTemps.get(i)), nullableDouble(hRhs.get(i)));
+            if (ah == null) {
+                continue;
+            }
+            String dateKey = tIso.substring(0, 10);
+            double[] bucket = accum.computeIfAbsent(dateKey, k -> new double[2]);
+            bucket[0] += ah;
+            bucket[1] += 1.0;
+        }
+        Map<String, Double> result = new HashMap<>(accum.size());
+        for (Map.Entry<String, double[]> e : accum.entrySet()) {
+            if (e.getValue()[1] > 0) {
+                result.put(e.getKey(), Math.round((e.getValue()[0] / e.getValue()[1]) * 10.0) / 10.0);
+            }
+        }
+        return result;
+    }
+
+    static Double calculateAhGm3(Double tempC, Double rhPercent) {
+        if (tempC == null || rhPercent == null || !Double.isFinite(tempC) || !Double.isFinite(rhPercent) || rhPercent < 0.0) {
+            return null;
+        }
+        double es = 6.112 * Math.exp((17.67 * tempC) / (tempC + 243.5));
+        double ah = (es * rhPercent * 2.1674) / (273.15 + tempC);
+        return Math.round(ah * 10.0) / 10.0;
     }
 
     private String formatHourLabel(LocalDateTime dt) {
@@ -358,12 +414,14 @@ public class WeatherForecastService {
             Double tempC,
             Double feelsLikeC,
             Integer rh,
+            Double ahGm3,
             Integer weatherCode,
             String condition,
             String icon,
             boolean isDay,
             Double windMph,
             String windDir,
+            Double windDirDeg,
             Double uvMax,
             Double todayHighC,
             Double todayLowC,
@@ -394,7 +452,10 @@ public class WeatherForecastService {
             String icon,
             Double minC,
             Double maxC,
-            Integer rainProb
+            Integer rainProb,
+            Double ahGm3,
+            Double windMph,
+            Double windDirDeg
     ) {
     }
 }
