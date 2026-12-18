@@ -1,0 +1,482 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const STATIC_ROOT = path.resolve(__dirname, '../../main/resources/static');
+
+const PANEL_HTML_PATH = path.join(STATIC_ROOT, 'panel/index.html');
+const PANEL_JS_PATH = path.join(STATIC_ROOT, 'panel/app.js');
+const WEB_HTML_PATH = path.join(STATIC_ROOT, 'web/index.html');
+const WEB_JS_PATH = path.join(STATIC_ROOT, 'web/app.js');
+
+function readText(p) {
+  return fs.readFileSync(p, 'utf8');
+}
+
+function extractHtmlIds(html) {
+  const ids = new Set();
+  for (const m of html.matchAll(/\bid="([^"]+)"/g)) {
+    ids.add(m[1]);
+  }
+  return ids;
+}
+
+function extractQueriedIds(js) {
+  const ids = new Set();
+  for (const m of js.matchAll(/document\.getElementById\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+    ids.add(m[1]);
+  }
+  return ids;
+}
+
+// Minimal DOM harness sufficient to execute panel/app.js and web/app.js in vm
+class FakeClassList {
+  constructor(initial = '') {
+    this._set = new Set(String(initial).split(/\s+/).filter(Boolean));
+  }
+  add(...names) { names.forEach(n => this._set.add(n)); }
+  remove(...names) { names.forEach(n => this._set.delete(n)); }
+  contains(name) { return this._set.has(name); }
+  toggle(name, force) {
+    if (force === undefined) {
+      if (this._set.has(name)) { this._set.delete(name); return false; }
+      this._set.add(name); return true;
+    }
+    if (force) { this._set.add(name); return true; }
+    this._set.delete(name); return false;
+  }
+  toString() { return Array.from(this._set).join(' '); }
+}
+
+class FakeElement {
+  constructor(tag = 'div', id = '', className = '', attrs = {}) {
+    this.tagName = tag.toUpperCase();
+    this.id = id;
+    this.classList = new FakeClassList(className);
+    this._attrs = { ...attrs };
+    this.dataset = {};
+    this.style = {
+      setProperty(k, v) { this[k] = String(v); },
+      removeProperty(k) { delete this[k]; }
+    };
+    this._listeners = {};
+    this._innerHTML = '';
+    this.textContent = '';
+    this.title = '';
+    this.href = '';
+    this.value = '';
+    this.disabled = false;
+    this.children = [];
+    this.parentNode = null;
+  }
+  get className() { return this.classList.toString(); }
+  set className(v) { this.classList = new FakeClassList(v); }
+  get innerHTML() { return this._innerHTML; }
+  set innerHTML(v) { this._innerHTML = String(v); }
+  getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
+  setAttribute(k, v) { this._attrs[k] = String(v); }
+  removeAttribute(k) { delete this._attrs[k]; }
+  addEventListener(type, fn) {
+    (this._listeners[type] ||= []).push(fn);
+  }
+  dispatch(type, eventInit = {}) {
+    const evt = {
+      type,
+      target: eventInit.target || this,
+      button: eventInit.button ?? 0,
+      key: eventInit.key,
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() {},
+      ...eventInit
+    };
+    if (!evt.target.closest) {
+      evt.target.closest = () => null;
+    }
+    for (const fn of (this._listeners[type] || [])) {
+      fn(evt);
+    }
+    return evt;
+  }
+  contains(node) { return node === this; }
+  closest(sel) {
+    if (sel.startsWith('[') && sel.endsWith(']')) {
+      const attr = sel.slice(1, -1);
+      return this.getAttribute(attr) != null ? this : null;
+    }
+    return null;
+  }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+  focus() {}
+  blur() {}
+  scrollTo() {}
+}
+
+function buildSampleState(litCount = 2) {
+  return {
+    serverTimeUtc: '2026-12-18T05:00:00',
+    serverTimeLocal: '2026-12-18T00:00:00',
+    appliances: {
+      AC: {
+        code: 'AC', state: 'OFF', actual: 23.0, setting: 23.3,
+        hysteresisOn: 0.3, hysteresisOff: 0.3, target: 23.3,
+        locked: false, referenceSensors: ['LIVING-ROOM']
+      },
+      DEH: {
+        code: 'DEH', state: 'OFF', actual: 11.2, actualRh: 51.0, setting: 11.5,
+        hysteresisOn: 0.5, hysteresisOff: 0.5, target: 11.5,
+        locked: false, referenceSensors: ['LIVING-ROOM']
+      },
+      FAN: { code: 'FAN', state: 'OFF', locked: false }
+    },
+    rooms: [
+      { locationId: 'LIVING-ROOM', label: 'Living Room', temp: 23.0, rh: 51, ah: 11.2, co2: 620, stale: false, co2Stale: false },
+      { locationId: 'BEDROOM', label: 'Bedroom', temp: 22.8, rh: 50, ah: 10.9, co2: 710, stale: false, co2Stale: false }
+    ],
+    outdoor: { locationId: 'OUTDOOR', temp: 22.0, rh: 85, ah: 16.5 },
+    weather: { icon: 'partly', condition: 'Partly Cloudy', todayRainProb: 20 },
+    balconyDoor: { open: false, mode: 'NORMAL', graceSeconds: 60 },
+    intercom: { unreadCount: 0, latestUnread: null, recipients: [] },
+    lights: { litCount, totalCount: 4, anyLocked: false }
+  };
+}
+
+function buildSampleLights(litCount = 2) {
+  const on = (i) => i < litCount;
+  return {
+    lights: [
+      { code: 'LED_UNDER_TV', name: 'Under TV LED', room: 'Living Room', dimmable: true, kind: 'strip', state: on(0) ? 'ON' : 'OFF', on: on(0), brightness: 160, brightnessPct: 63, locked: false },
+      { code: 'TER_LIGHTS', name: 'Terrace Lights', room: 'Terrace', dimmable: false, kind: 'bulb', state: on(1) ? 'ON' : 'OFF', on: on(1), brightness: null, brightnessPct: null, locked: false },
+      { code: 'LIVING_ROOM_GARLAND', name: 'Garland 1', room: 'Living Room', dimmable: false, kind: 'bulb', state: on(2) ? 'ON' : 'OFF', on: on(2), brightness: null, brightnessPct: null, locked: false },
+      { code: 'LIVING_ROOM_GARLAND_2', name: 'Garland 2', room: 'Living Room', dimmable: false, kind: 'bulb', state: on(3) ? 'ON' : 'OFF', on: on(3), brightness: null, brightnessPct: null, locked: false }
+    ],
+    litCount,
+    totalCount: 4,
+    anyLocked: false,
+    outdoorLux: 0,
+    isDark: true,
+    isNight: true
+  };
+}
+
+function buildSampleWeather() {
+  const daily = [];
+  for (let i = 0; i < 16; i++) {
+    const day = 18 + i;
+    daily.push({
+      dateIso: `2026-12-${String((day % 28) + 1).padStart(2, '0')}`,
+      dayLabel: i === 0 ? 'Today' : `Day ${day}`,
+      weatherCode: 2,
+      condition: 'Partly Cloudy',
+      icon: 'partly',
+      minC: 18 + (i % 4),
+      maxC: 25 + (i % 3),
+      rainProb: i * 5 % 60,
+      ahGm3: 12 + (i % 8),
+      windMph: 8 + (i % 10),
+      windDirDeg: (i * 30) % 360
+    });
+  }
+  return {
+    current: {
+      tempC: 22.0, feelsLikeC: 22.5, rh: 82, ahGm3: 16.0,
+      weatherCode: 2, condition: 'Partly Cloudy', icon: 'partly', isDay: true,
+      windMph: 11, windDir: 'SE', windDirDeg: 135, uvMax: 4,
+      todayHighC: 26.0, todayLowC: 20.0, todayRainProb: 20, sunset: '5:32 PM'
+    },
+    hourly: [
+      { label: 'Now', tempC: 22.0, rainProb: 15, icon: 'partly' },
+      { label: '3a', tempC: 21.0, rainProb: 20, icon: 'cloud' }
+    ],
+    daily
+  };
+}
+
+function bootFrontend({ htmlPath, jsPath, litCount = 2 }) {
+  const html = readText(htmlPath);
+  const js = readText(jsPath);
+  const htmlIds = extractHtmlIds(html);
+  const elementsById = new Map();
+  for (const id of htmlIds) {
+    elementsById.set(id, new FakeElement('div', id));
+  }
+  // Initialize hidden classes from HTML accurately for key views
+  for (const m of html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*\bclass="([^"]+)"/g)) {
+    const el = elementsById.get(m[1]);
+    if (el) el.classList = new FakeClassList(m[2]);
+  }
+
+  // Build chart mode buttons from data-chart-mode in HTML
+  const chartModeBtns = ['temp', 'ah', 'co2', 'out'].map(
+    m => new FakeElement('button', '', 'seg-btn', { 'data-chart-mode': m })
+  );
+  const lockDurBtns = [10, 30, 60, 360].map(
+    m => new FakeElement('button', '', 'modal-btn', { 'data-lock-mins': String(m) })
+  );
+
+  const docListeners = {};
+  const winListeners = {};
+  const storage = new Map();
+  const fetchCalls = [];
+  let currentLightsLit = litCount;
+  const scheduledTimeouts = [];
+  let nextTimerId = 1;
+
+  const documentObj = {
+    hidden: false,
+    body: new FakeElement('body'),
+    documentElement: new FakeElement('html'),
+    getElementById(id) { return elementsById.get(id) || null; },
+    querySelectorAll(sel) {
+      if (sel === '[data-chart-mode]') return chartModeBtns;
+      if (sel === '[data-lock-mins]') return lockDurBtns;
+      return [];
+    },
+    querySelector() { return null; },
+    addEventListener(type, fn) { (docListeners[type] ||= []).push(fn); },
+    createElement(tag) { return new FakeElement(tag); },
+    fullscreenElement: null
+  };
+
+  const windowObj = {
+    location: { protocol: 'https:', hostname: '192.168.0.201', origin: 'https://192.168.0.201', search: '' },
+    history: { state: null, pushState(st) { this.state = st; }, back() {} },
+    addEventListener(type, fn) { (winListeners[type] ||= []).push(fn); },
+    scrollTo() {},
+    requestAnimationFrame(fn) { fn(); }
+  };
+
+  const fakeFetch = async (url, opts = {}) => {
+    const method = (opts.method || 'GET').toUpperCase();
+    const parsedBody = opts.body && typeof opts.body === 'string' ? JSON.parse(opts.body) : null;
+    fetchCalls.push({ url, method, body: parsedBody });
+    if (url.endsWith('state')) {
+      return { ok: true, json: async () => buildSampleState(currentLightsLit) };
+    }
+    if (url.endsWith('weather')) {
+      return { ok: true, json: async () => buildSampleWeather() };
+    }
+    if (url.endsWith('lights')) {
+      if (method === 'POST' && parsedBody && parsedBody.action === 'all') {
+        currentLightsLit = parsedBody.state === 'ON' ? 4 : 0;
+      }
+      return { ok: true, json: async () => buildSampleLights(currentLightsLit) };
+    }
+    if (url.includes('voice-messages')) {
+      return { ok: true, json: async () => ({ messages: [], recipients: [] }) };
+    }
+    if (url.includes('/api/panel/brightness')) {
+      return { ok: true, json: async () => ({ uiBrightness: 0.8, activeUiBrightness: 0.8, screensaver: false }) };
+    }
+    return { ok: true, json: async () => ({}) };
+  };
+
+  const context = {
+    window: windowObj,
+    document: documentObj,
+    navigator: { vibrate: () => true, mediaDevices: null },
+    localStorage: {
+      getItem: (k) => storage.has(k) ? storage.get(k) : null,
+      setItem: (k, v) => storage.set(k, String(v))
+    },
+    history: windowObj.history,
+    URLSearchParams,
+    fetch: fakeFetch,
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    Promise,
+    encodeURIComponent,
+    setTimeout(fn, ms) {
+      const id = nextTimerId++;
+      scheduledTimeouts.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearTimeout(id) {
+      const t = scheduledTimeouts.find(x => x.id === id);
+      if (t) t.cleared = true;
+    },
+    setInterval() { return nextTimerId++; },
+    clearInterval() {},
+    requestAnimationFrame(fn) { fn(); }
+  };
+
+  vm.createContext(context);
+  vm.runInContext(js, context, { filename: jsPath });
+
+  return {
+    elementsById,
+    chartModeBtns,
+    fetchCalls,
+    scheduledTimeouts,
+    flushMicrotasks: async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    },
+    runTimersByDelay: (delayMs) => {
+      for (const t of scheduledTimeouts) {
+        if (!t.cleared && t.ms === delayMs) {
+          t.cleared = true;
+          t.fn();
+        }
+      }
+    }
+  };
+}
+
+test('HTML and JS DOM IDs stay in sync for both panel and web', () => {
+  for (const [name, htmlPath, jsPath] of [
+    ['panel', PANEL_HTML_PATH, PANEL_JS_PATH],
+    ['web', WEB_HTML_PATH, WEB_JS_PATH]
+  ]) {
+    const html = readText(htmlPath);
+    const js = readText(jsPath);
+    const htmlIds = extractHtmlIds(html);
+    const queriedIds = extractQueriedIds(js);
+    const missing = [...queriedIds].filter(id => !htmlIds.has(id));
+    assert.deepEqual(missing, [], `${name}: app.js references missing HTML IDs: ${missing.join(', ')}`);
+    assert.match(html, /href="style\.css\?v=\d+"/, `${name}: style.css should have cache-busting ?v=`);
+    assert.match(html, /src="app\.js\?v=\d+"/, `${name}: app.js should have cache-busting ?v=`);
+    assert.ok(!htmlIds.has('chartsBackBtn'), `${name}: chartsBackBtn should stay removed`);
+    assert.ok(!htmlIds.has('lightsBadge'), `${name}: lightsBadge should stay removed`);
+  }
+});
+
+for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
+  ['panel', PANEL_HTML_PATH, PANEL_JS_PATH, 'lights'],
+  ['web', WEB_HTML_PATH, WEB_JS_PATH, '../panel/lights']
+]) {
+  test(`${name}: C/F button shows target unit and flips cleanly`, async () => {
+    const app = bootFrontend({ htmlPath, jsPath });
+    await app.flushMicrotasks();
+
+    const unitBtn = app.elementsById.get('unitToggleBtn');
+    assert.equal(unitBtn.textContent, '°C', 'When showing Fahrenheit, toggle button should display °C');
+
+    unitBtn.dispatch('click');
+    assert.equal(unitBtn.textContent, '°F', 'After clicking °C, toggle button should display °F');
+
+    unitBtn.dispatch('click');
+    assert.equal(unitBtn.textContent, '°C', 'After clicking °F, toggle button should switch back to °C');
+  });
+
+  test(`${name}: short tap on lamp opens Light Control with 4 lamps and top-left logo returns home`, async () => {
+    const app = bootFrontend({ htmlPath, jsPath, litCount: 2 });
+    await app.flushMicrotasks();
+
+    const lightsBtn = app.elementsById.get('lightsBtn');
+    const lightsView = app.elementsById.get('lightsView');
+    const controlsView = app.elementsById.get('controlsView');
+    const lightsGrid = app.elementsById.get('lightsGrid');
+    const brandHomeBtn = app.elementsById.get('brandHomeBtn');
+
+    assert.equal(lightsBtn.classList.contains('lamp-lit'), true, 'Lamp button should highlight when lights are on');
+
+    lightsBtn.dispatch('click');
+    await app.flushMicrotasks();
+
+    assert.equal(lightsView.classList.contains('hidden'), false, 'Light Control panel should open');
+    assert.equal(controlsView.classList.contains('hidden'), true, 'Controls view should hide');
+    assert.ok(app.fetchCalls.some(c => c.url === expectedLightsUrl && c.method === 'GET'), `Should fetch ${expectedLightsUrl}`);
+    assert.match(lightsGrid.innerHTML, /Under TV LED/);
+    assert.match(lightsGrid.innerHTML, /Terrace Lights/);
+    assert.match(lightsGrid.innerHTML, /Garland 1/);
+    assert.match(lightsGrid.innerHTML, /Garland 2/);
+
+    brandHomeBtn.dispatch('click');
+    assert.equal(lightsView.classList.contains('hidden'), true, 'Top-left logo should close Light Control');
+    assert.equal(controlsView.classList.contains('hidden'), false, 'Top-left logo should return to Controls');
+  });
+
+  test(`${name}: 500ms long press on lamp toggles All Off when lit and All On when off without opening panel`, async () => {
+    const app = bootFrontend({ htmlPath, jsPath, litCount: 2 });
+    await app.flushMicrotasks();
+
+    const lightsBtn = app.elementsById.get('lightsBtn');
+    const lightsView = app.elementsById.get('lightsView');
+
+    // Long press while 2 lights are ON -> All OFF
+    lightsBtn.dispatch('pointerdown', { button: 0 });
+    assert.equal(lightsBtn.classList.contains('lamp-holding'), true);
+    app.runTimersByDelay(500);
+    lightsBtn.dispatch('pointerup');
+    lightsBtn.dispatch('click'); // trailing click must be suppressed
+    await app.flushMicrotasks();
+
+    assert.equal(lightsView.classList.contains('hidden'), true, 'Long press must NOT open Lights panel');
+    const offCall = app.fetchCalls.find(c => c.url === expectedLightsUrl && c.method === 'POST' && c.body?.action === 'all' && c.body?.state === 'OFF');
+    assert.ok(offCall, 'Long press when lit must POST action=all state=OFF');
+
+    // Long press while 0 lights are ON -> All ON
+    lightsBtn.dispatch('pointerdown', { button: 0 });
+    app.runTimersByDelay(500);
+    lightsBtn.dispatch('pointerup');
+    lightsBtn.dispatch('click');
+    await app.flushMicrotasks();
+
+    assert.equal(lightsView.classList.contains('hidden'), true, 'Second long press must NOT open Lights panel');
+    const onCall = app.fetchCalls.find(c => c.url === expectedLightsUrl && c.method === 'POST' && c.body?.action === 'all' && c.body?.state === 'ON');
+    assert.ok(onCall, 'Long press when all off must POST action=all state=ON');
+  });
+
+  test(`${name}: weather card expands to 16 days, stays pinned across chart switches, and dropdown has 1h-30d`, async () => {
+    const app = bootFrontend({ htmlPath, jsPath });
+    await app.flushMicrotasks();
+
+    const outdoorBadge = app.elementsById.get('outdoorBadge');
+    const chartsView = app.elementsById.get('chartsView');
+    const weatherCard = app.elementsById.get('weatherCard');
+    const chartRangeMenu = app.elementsById.get('chartRangeMenu');
+
+    outdoorBadge.dispatch('click');
+    await app.flushMicrotasks();
+
+    assert.equal(chartsView.classList.contains('out-split'), true);
+    assert.equal(weatherCard.classList.contains('hidden'), false);
+    assert.match(weatherCard.innerHTML, /16-day forecast/);
+    assert.match(weatherCard.innerHTML, /wx-wind-arrow/);
+    assert.match(weatherCard.innerHTML, /wx-day-ah/);
+
+    // Verify all 8 range options are in dropdown
+    for (const r of ['1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']) {
+      assert.match(chartRangeMenu.innerHTML, new RegExp(`data-chart-range="${r}"`), `Missing range ${r}`);
+    }
+
+    // Expand weather to 16 days -> hides hero/hourly, no EXTENDED OUTLOOK label
+    const toggleTarget = new FakeElement('button', '', 'wx-expand-btn', { 'data-wx-toggle': '1' });
+    weatherCard.dispatch('click', { target: toggleTarget });
+    assert.equal(weatherCard.classList.contains('expanded'), true);
+    assert.ok(!weatherCard.innerHTML.includes('wx-hero'), 'Expanded view must hide hero');
+    assert.ok(!weatherCard.innerHTML.includes('EXTENDED OUTLOOK'), 'Expanded view must not show EXTENDED OUTLOOK');
+    assert.equal((weatherCard.innerHTML.match(/class="wx-day-row"/g) || []).length, 16, 'Expanded view must show all 16 days');
+
+    // Switch chart to CO2 -> Weather sidebar stays visible on the left!
+    const co2Btn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'co2');
+    co2Btn.dispatch('click');
+    assert.equal(chartsView.classList.contains('out-split'), true, 'Weather sidebar must remain visible on CO2 switch');
+    assert.equal(weatherCard.classList.contains('hidden'), false, 'Weather card must not disappear on CO2 switch');
+  });
+}
+
+test('panel: no 30-second auto-return timer is scheduled when opening charts', async () => {
+  const app = bootFrontend({ htmlPath: PANEL_HTML_PATH, jsPath: PANEL_JS_PATH });
+  await app.flushMicrotasks();
+
+  app.elementsById.get('outdoorBadge').dispatch('click');
+  await app.flushMicrotasks();
+
+  const has30sTimer = app.scheduledTimeouts.some(t => !t.cleared && t.ms === 30000);
+  assert.equal(has30sTimer, false, 'Kiosk should not auto-return after 30s; only screensaver returns home');
+});
