@@ -10,7 +10,7 @@
   <title>SmartHouse Panel</title>
   <link rel="icon" type="image/png" href="logo.png?v=1">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=45">
+  <link rel="stylesheet" href="style.css?v=46">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -30,6 +30,7 @@
             <path d="M10 22h4"/>
             <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>
           </svg>
+          <span id="lightsBadge" class="lamp-count-badge hidden"></span>
         </button>
         <button id="intercomBtn" class="icon-btn icon-btn-mic" type="button" title="Voice Messages / Intercom" aria-label="Voice Messages">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -40,7 +41,7 @@
           </svg>
           <span id="intercomDot" class="mic-unread-dot hidden"></span>
         </button>
-        <button id="unitToggleBtn" class="icon-btn" type="button" title="Toggle °F / °C">°F</button>
+        <button id="unitToggleBtn" class="icon-btn" type="button" title="Switch to °C / °F">°C</button>
         <span id="connDot" class="conn-dot conn-pending" title="Connection status"></span>
         <button id="outdoorBadge" class="chip chip-muted chip-clickable hidden" type="button" title="View outdoor temp &amp; humidity charts">OUT --°</button>
         <button id="fsBtn" class="icon-btn" type="button" title="Fullscreen">⛶</button>
@@ -317,6 +318,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=48"></script>
+  <script src="app.js?v=49"></script>
 </body>
 </html>

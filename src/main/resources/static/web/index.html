@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
   <link rel="icon" type="image/png" href="../panel/logo.png?v=1">
-  <link rel="stylesheet" href="style.css?v=44">
+  <link rel="stylesheet" href="style.css?v=45">
 </head>
 <body>
   <div class="web-shell">
@@ -30,6 +30,7 @@
             <path d="M10 22h4"/>
             <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>
           </svg>
+          <span id="lightsBadge" class="lamp-count-badge hidden"></span>
         </button>
         <button id="intercomBtn" class="icon-btn icon-btn-mic" type="button" title="Voice Messages / Intercom" aria-label="Voice Messages">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -40,7 +41,7 @@
           </svg>
           <span id="intercomDot" class="mic-unread-dot hidden"></span>
         </button>
-        <button id="unitToggleBtn" class="icon-btn" type="button" title="Toggle °F / °C (saved)">°F</button>
+        <button id="unitToggleBtn" class="icon-btn" type="button" title="Switch to °C / °F (saved)">°C</button>
         <div class="conn-group" title="Backend connection status">
           <span id="connDot" class="conn-dot conn-pending"></span>
           <span id="lastUpdated" class="last-updated">Connecting...</span>
@@ -310,6 +311,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=36"></script>
+  <script src="app.js?v=37"></script>
 </body>
 </html>

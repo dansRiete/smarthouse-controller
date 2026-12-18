@@ -136,6 +136,7 @@
     controlsView: document.getElementById('controlsView'),
     brandHomeBtn: document.getElementById('brandHomeBtn'),
     lightsBtn: document.getElementById('lightsBtn'),
+    lightsBadge: document.getElementById('lightsBadge'),
     lightsView: document.getElementById('lightsView'),
     lightsSummaryPill: document.getElementById('lightsSummaryPill'),
     lightsAutoPill: document.getElementById('lightsAutoPill'),
@@ -566,7 +567,7 @@
     const d = state.data;
     if (!d) return;
 
-    el.unitToggleBtn.textContent = tempUnit();
+    el.unitToggleBtn.textContent = state.useFahrenheit ? '°C' : '°F';
 
     if (d.lights && typeof d.lights.litCount === 'number') {
       state.lightsLitCount = d.lights.litCount;
@@ -1430,6 +1431,10 @@
     const lit = state.lightsLitCount > 0;
     el.lightsBtn.classList.toggle('lamp-active', isOpen);
     el.lightsBtn.classList.toggle('lamp-lit', !isOpen && lit);
+    if (el.lightsBadge) {
+      el.lightsBadge.textContent = lit ? String(state.lightsLitCount) : '';
+      el.lightsBadge.classList.toggle('hidden', !lit);
+    }
   }
 
   function sliderTrackBackground(pct, isOn) {

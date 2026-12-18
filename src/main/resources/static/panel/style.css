@@ -1897,11 +1897,30 @@ body.embed-desktop .wx-expand-btn {
 }
 
 .icon-btn-lamp {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 34px;
   padding: 0;
+}
+
+.lamp-count-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #fbbf24;
+  color: #080b12;
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  border: 1.5px solid var(--bg);
+  pointer-events: none;
 }
 
 .icon-btn-lamp.lamp-lit {
