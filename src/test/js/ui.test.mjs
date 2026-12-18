@@ -470,7 +470,7 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     assert.equal(weatherCard.classList.contains('hidden'), false, 'Weather card must not disappear on CO2 switch');
   });
 
-  test(`${name}: hides redundant Locked button when AC or DEH is indefinitely turned OFF, keeps it for timed lock or unlocked`, async () => {
+  test(`${name}: shows unhighlighted Unlocked button when AC or DEH is indefinitely turned OFF, keeps amber Locked for timed lock`, async () => {
     const app = bootFrontend({
       htmlPath,
       jsPath,
@@ -489,9 +489,13 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     await app.flushMicrotasks();
 
     assert.equal(app.elementsById.get('acOffBtn').classList.contains('is-off-locked'), true);
-    assert.equal(app.elementsById.get('acLockBtn').classList.contains('hidden'), true, 'Indefinitely OFF AC should hide Locked button');
+    assert.equal(app.elementsById.get('acLockBtn').classList.contains('hidden'), false, 'Lock button should remain visible');
+    assert.equal(app.elementsById.get('acLockBtn').classList.contains('locked'), false, 'Indefinitely OFF AC should not highlight lock button');
+    assert.equal(app.elementsById.get('acLockLabel').textContent, 'Unlocked', 'Indefinitely OFF AC should display Unlocked');
     assert.equal(app.elementsById.get('dehOffBtn').classList.contains('is-off-locked'), false);
-    assert.equal(app.elementsById.get('dehLockBtn').classList.contains('hidden'), false, 'Timed-locked DEH should still show Locked button');
+    assert.equal(app.elementsById.get('dehLockBtn').classList.contains('hidden'), false, 'Timed-locked DEH should remain visible');
+    assert.equal(app.elementsById.get('dehLockBtn').classList.contains('locked'), true, 'Timed-locked DEH should keep amber highlight');
+    assert.match(app.elementsById.get('dehLockLabel').textContent, /^Locked /);
   });
 }
 

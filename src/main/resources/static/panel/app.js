@@ -883,8 +883,7 @@
   }
 
   function renderLockButton(btn, label, appliance, isOffLocked = false) {
-    btn.classList.toggle('hidden', Boolean(isOffLocked));
-    if (appliance.locked) {
+    if (appliance.locked && !isOffLocked) {
       const rem = formatDuration(appliance.lockedRemainingSeconds);
       label.textContent = rem ? `Locked ${rem}` : 'Locked';
       btn.classList.add('locked');
