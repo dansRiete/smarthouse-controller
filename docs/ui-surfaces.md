@@ -121,6 +121,9 @@ Allows secure access to `/smarthouse/web/` and embedded Grafana charts from anyw
 2. **Bump cache-busting query versions**: Increment `style.css?v=...` and `app.js?v=...` in `panel/index.html` and/or `web/index.html` so Fully Kiosk, Android WebView, and desktop browsers pick up changes immediately.
 3. **Validate JS**: Run `node --check` on modified `app.js` files before committing.
 4. **Reload long-lived embedded clients after redeploy**:
-   - Restart local `linux/desktop-app/smarthouse.py` if `static/panel/` changed.
+   - Restart local `linux/desktop-app/smarthouse.py` if `static/panel/` changed:
+     ```bash
+     pkill -f "linux/desktop-app/smarthouse.py"; sleep 0.5; systemd-run --user --collect /usr/bin/python3 /home/alexkzk/IdeaProjects/SmartHouse/linux/desktop-app/smarthouse.py
+     ```
    - Reload Fully Kiosk on the wall Pixel 6 Pro (or wait for next reload).
    - Android app pulls `static/web/` live — no APK rebuild needed unless native Android files changed.
