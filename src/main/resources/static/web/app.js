@@ -130,8 +130,10 @@
 
     controlsView: document.getElementById('controlsView'),
     chartsView: document.getElementById('chartsView'),
+    weatherCard: document.getElementById('weatherCard'),
     chartsBackBtn: document.getElementById('chartsBackBtn'),
     chartsGrid: document.getElementById('chartsGrid'),
+    chartRangeSelect: document.getElementById('chartRangeSelect'),
     chartsRefreshBtn: document.getElementById('chartsRefreshBtn'),
 
     lockModal: document.getElementById('lockModal'),
@@ -1150,9 +1152,9 @@
     const globalMax = maxs.length ? Math.max(...maxs) : 30;
     const span = Math.max(1, globalMax - globalMin);
 
-    const icoSize = expanded ? 15 : 18;
-    const arrowSize = expanded ? 10 : 11;
-    const dailyHtml = visibleDaily.map((day, idx) => {
+    const icoSize = expanded ? 14 : 18;
+    const arrowSize = expanded ? 9 : 11;
+    const dailyHtml = visibleDaily.map(day => {
       const rain = day.rainProb != null ? day.rainProb : 0;
       const rainCls = rain >= 40 ? 'wx-rain-hi' : 'wx-rain-lo';
       const leftPct = day.minC != null ? Math.max(0, Math.min(100, ((day.minC - globalMin) / span) * 100)) : 0;
@@ -1162,10 +1164,7 @@
       const ahCls = wxAhClass(day.ahGm3);
       const windVal = day.windMph != null ? Math.round(day.windMph) : '--';
       const windHtml = `${windArrowSvg(day.windDirDeg, arrowSize)}<span>${windVal}</span>`;
-      const weekSep = (expanded && idx === 7)
-        ? `<div class="wx-week-sep">EXTENDED OUTLOOK</div>`
-        : '';
-      return `${weekSep}
+      return `
         <div class="wx-day-row">
           <span class="wx-day-name">${escapeHtml(day.dayLabel)}</span>
           <span class="wx-day-ico">${weatherSvg(day.icon, icoSize)}</span>
@@ -1249,7 +1248,7 @@
   }
 
   function renderWeatherCardContent() {
-    const card = el.chartsGrid.querySelector('.weather-card');
+    const card = el.weatherCard;
     if (card) {
       const canExpand = Boolean(state.weatherForecast && (state.weatherForecast.daily || []).length > 5);
       card.classList.toggle('expanded', Boolean(state.weatherExpanded && canExpand));
@@ -1287,24 +1286,32 @@
     document.querySelectorAll('[data-chart-mode]').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-chart-mode') === state.chartMode);
     });
-    document.querySelectorAll('[data-chart-range]').forEach(btn => {
-      const outOnly = btn.getAttribute('data-out-only') === 'true';
-      btn.classList.toggle('hidden', outOnly && !isOut);
-      btn.classList.toggle('active', btn.getAttribute('data-chart-range') === currentRange);
-    });
+    if (el.chartRangeSelect) {
+      const ranges = Array.from(isOut ? OUT_RANGES : INDOOR_RANGES);
+      const existing = Array.from(el.chartRangeSelect.options).map(o => o.value).join(',');
+      if (existing !== ranges.join(',')) {
+        el.chartRangeSelect.innerHTML = ranges
+          .map(r => `<option value="${r}">${r}</option>`)
+          .join('');
+      }
+      el.chartRangeSelect.value = currentRange;
+    }
   }
 
   function renderCharts(forceReload = false) {
     syncChartButtons();
     if (state.activeTab !== 'charts') {
+      el.chartsView.classList.remove('out-split');
+      el.weatherCard.classList.add('hidden');
       el.chartsGrid.innerHTML = '';
-      el.chartsGrid.classList.remove('single', 'out-weather-split');
+      el.chartsGrid.classList.remove('single');
       return;
     }
     const isOut = state.chartMode === 'out';
     const panelIds = CHART_PANELS[state.chartMode] || [1];
-    el.chartsGrid.classList.toggle('out-weather-split', isOut);
-    el.chartsGrid.classList.toggle('single', !isOut && panelIds.length === 1);
+    el.chartsView.classList.toggle('out-split', isOut);
+    el.weatherCard.classList.toggle('hidden', !isOut);
+    el.chartsGrid.classList.toggle('single', panelIds.length === 1);
     const range = activeChartRange();
     const bust = forceReload ? Date.now() : 0;
     const framesHtml = panelIds.map(pid => `
@@ -1312,17 +1319,12 @@
         <iframe class="chart-frame" src="${escapeHtml(buildGrafanaPanelUrl(pid, range, bust))}" loading="eager" referrerpolicy="no-referrer"></iframe>
       </div>
     `).join('');
+    el.chartsGrid.innerHTML = framesHtml;
     if (isOut) {
-      const canExpand = Boolean(state.weatherForecast && (state.weatherForecast.daily || []).length > 5);
-      const expCls = (state.weatherExpanded && canExpand) ? ' expanded' : '';
-      el.chartsGrid.innerHTML = `
-        <aside class="weather-card${expCls}" aria-label="Local weather forecast">${buildWeatherCardHtml(state.weatherForecast)}</aside>
-        ${framesHtml}
-      `;
+      renderWeatherCardContent();
       fetchWeatherForecast(forceReload);
     } else {
       state.weatherExpanded = false;
-      el.chartsGrid.innerHTML = framesHtml;
     }
   }
 
@@ -1349,6 +1351,8 @@
     state.activeTab = 'controls';
     el.controlsView.classList.remove('hidden');
     el.chartsView.classList.add('hidden');
+    el.chartsView.classList.remove('out-split');
+    el.weatherCard.classList.add('hidden');
     el.chartsGrid.innerHTML = '';
     if (!fromPopState && history.state && history.state.smarthouseView === 'charts') {
       try {
@@ -1405,25 +1409,23 @@
     });
   });
 
-  document.querySelectorAll('[data-chart-range]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const r = btn.getAttribute('data-chart-range');
-      if (state.chartMode === 'out') {
-        if (OUT_RANGES.has(r)) {
-          state.outChartRange = r;
-          localStorage.setItem('web.outChartRange', r);
-        }
-      } else if (INDOOR_RANGES.has(r)) {
-        state.chartRange = r;
-        localStorage.setItem('web.chartRange', r);
+  el.chartRangeSelect.addEventListener('change', () => {
+    const r = el.chartRangeSelect.value;
+    if (state.chartMode === 'out') {
+      if (OUT_RANGES.has(r)) {
+        state.outChartRange = r;
+        localStorage.setItem('web.outChartRange', r);
       }
-      renderCharts();
-    });
+    } else if (INDOOR_RANGES.has(r)) {
+      state.chartRange = r;
+      localStorage.setItem('web.chartRange', r);
+    }
+    renderCharts();
   });
 
   el.chartsRefreshBtn.addEventListener('click', () => renderCharts(true));
 
-  el.chartsGrid.addEventListener('click', (e) => {
+  el.weatherCard.addEventListener('click', (e) => {
     if (e.target.closest('[data-wx-toggle]')) {
       state.weatherExpanded = !state.weatherExpanded;
       renderWeatherCardContent();
