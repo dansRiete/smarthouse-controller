@@ -10,7 +10,7 @@
   <title>SmartHouse Panel</title>
   <link rel="icon" type="image/png" href="logo.png?v=1">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=40">
+  <link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -198,7 +198,10 @@
             </div>
           </div>
           <div class="charts-toolbar-right">
-            <select id="chartRangeSelect" class="range-select" aria-label="Time range"></select>
+            <div class="range-dropdown" id="chartRangeDropdown">
+              <button id="chartRangeBtn" class="range-select" type="button" aria-haspopup="listbox" aria-expanded="false">6h</button>
+              <div id="chartRangeMenu" class="range-menu hidden" role="listbox" aria-label="Time range"></div>
+            </div>
             <button id="chartsRefreshBtn" class="icon-btn" type="button" title="Reload charts">↻</button>
           </div>
         </div>
@@ -289,6 +292,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=44"></script>
+  <script src="app.js?v=45"></script>
 </body>
 </html>

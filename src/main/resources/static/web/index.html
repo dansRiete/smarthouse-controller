@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
   <link rel="icon" type="image/png" href="../panel/logo.png?v=1">
-  <link rel="stylesheet" href="style.css?v=39">
+  <link rel="stylesheet" href="style.css?v=40">
 </head>
 <body>
   <div class="web-shell">
@@ -198,7 +198,10 @@
             </div>
           </div>
           <div class="charts-toolbar-right">
-            <select id="chartRangeSelect" class="range-select" aria-label="Time range"></select>
+            <div class="range-dropdown" id="chartRangeDropdown">
+              <button id="chartRangeBtn" class="range-select" type="button" aria-haspopup="listbox" aria-expanded="false">6h</button>
+              <div id="chartRangeMenu" class="range-menu hidden" role="listbox" aria-label="Time range"></div>
+            </div>
             <button id="chartsRefreshBtn" class="icon-btn" type="button" title="Reload charts">↻</button>
           </div>
         </div>
@@ -282,6 +285,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=32"></script>
+  <script src="app.js?v=33"></script>
 </body>
 </html>

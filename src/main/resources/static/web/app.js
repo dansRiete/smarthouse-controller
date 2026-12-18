@@ -133,7 +133,9 @@
     weatherCard: document.getElementById('weatherCard'),
     chartsBackBtn: document.getElementById('chartsBackBtn'),
     chartsGrid: document.getElementById('chartsGrid'),
-    chartRangeSelect: document.getElementById('chartRangeSelect'),
+    chartRangeDropdown: document.getElementById('chartRangeDropdown'),
+    chartRangeBtn: document.getElementById('chartRangeBtn'),
+    chartRangeMenu: document.getElementById('chartRangeMenu'),
     chartsRefreshBtn: document.getElementById('chartsRefreshBtn'),
 
     lockModal: document.getElementById('lockModal'),
@@ -1280,25 +1282,37 @@
     return state.chartMode === 'out' ? state.outChartRange : state.chartRange;
   }
 
+  function closeRangeMenu() {
+    if (el.chartRangeMenu) el.chartRangeMenu.classList.add('hidden');
+    if (el.chartRangeBtn) el.chartRangeBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleRangeMenu() {
+    if (!el.chartRangeMenu || !el.chartRangeBtn) return;
+    const willOpen = el.chartRangeMenu.classList.contains('hidden');
+    el.chartRangeMenu.classList.toggle('hidden', !willOpen);
+    el.chartRangeBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  }
+
   function syncChartButtons() {
     const isOut = state.chartMode === 'out';
     const currentRange = activeChartRange();
     document.querySelectorAll('[data-chart-mode]').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-chart-mode') === state.chartMode);
     });
-    if (el.chartRangeSelect) {
+    if (el.chartRangeBtn) {
+      el.chartRangeBtn.textContent = currentRange;
+    }
+    if (el.chartRangeMenu) {
       const ranges = Array.from(isOut ? OUT_RANGES : INDOOR_RANGES);
-      const existing = Array.from(el.chartRangeSelect.options).map(o => o.value).join(',');
-      if (existing !== ranges.join(',')) {
-        el.chartRangeSelect.innerHTML = ranges
-          .map(r => `<option value="${r}">${r}</option>`)
-          .join('');
-      }
-      el.chartRangeSelect.value = currentRange;
+      el.chartRangeMenu.innerHTML = ranges
+        .map(r => `<button type="button" class="range-menu-item${r === currentRange ? ' active' : ''}" role="option" aria-selected="${r === currentRange ? 'true' : 'false'}" data-chart-range="${r}">${r}</button>`)
+        .join('');
     }
   }
 
   function renderCharts(forceReload = false) {
+    closeRangeMenu();
     syncChartButtons();
     if (state.activeTab !== 'charts') {
       el.chartsView.classList.remove('out-split');
@@ -1347,6 +1361,7 @@
 
   function closeCharts(fromPopState = false) {
     if (state.activeTab !== 'charts') return;
+    closeRangeMenu();
     state.weatherExpanded = false;
     state.activeTab = 'controls';
     el.controlsView.classList.remove('hidden');
@@ -1409,8 +1424,16 @@
     });
   });
 
-  el.chartRangeSelect.addEventListener('change', () => {
-    const r = el.chartRangeSelect.value;
+  el.chartRangeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleRangeMenu();
+  });
+
+  el.chartRangeMenu.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-chart-range]');
+    if (!item) return;
+    e.stopPropagation();
+    const r = item.getAttribute('data-chart-range');
     if (state.chartMode === 'out') {
       if (OUT_RANGES.has(r)) {
         state.outChartRange = r;
@@ -1420,10 +1443,26 @@
       state.chartRange = r;
       localStorage.setItem('web.chartRange', r);
     }
+    closeRangeMenu();
     renderCharts();
   });
 
-  el.chartsRefreshBtn.addEventListener('click', () => renderCharts(true));
+  document.addEventListener('click', (e) => {
+    if (el.chartRangeDropdown && !el.chartRangeDropdown.contains(e.target)) {
+      closeRangeMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeRangeMenu();
+    }
+  });
+
+  el.chartsRefreshBtn.addEventListener('click', () => {
+    closeRangeMenu();
+    renderCharts(true);
+  });
 
   el.weatherCard.addEventListener('click', (e) => {
     if (e.target.closest('[data-wx-toggle]')) {
