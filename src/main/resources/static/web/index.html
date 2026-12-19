@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
   <link rel="icon" type="image/png" href="../panel/logo.png?v=1">
-  <link rel="stylesheet" href="style.css?v=46">
+  <link rel="stylesheet" href="style.css?v=47">
 </head>
 <body>
   <div class="web-shell">
@@ -192,7 +192,21 @@
 
     <!-- Grafana Charts & Weather View (opened by clicking a tile or OUT pill) -->
     <section id="chartsView" class="charts-view hidden" aria-label="Grafana charts and weather">
-      <aside id="weatherCard" class="weather-card hidden" aria-label="Local weather forecast"></aside>
+      <aside id="weatherCard" class="weather-card hidden" aria-label="Local weather forecast">
+        <div id="weatherSearchWrap" class="wx-search-wrap">
+          <div id="weatherLocBar" class="wx-loc-bar">
+            <span class="wx-loc-ico" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+            </span>
+            <input id="weatherSearchInput" class="wx-loc-input" type="text" autocomplete="off" spellcheck="false" placeholder="Hollywood, FL · Search…" aria-label="Search weather location">
+            <span id="weatherLocTime" class="wx-loc-time hidden"></span>
+            <button id="weatherSearchClearBtn" class="wx-clear-btn hidden" type="button" aria-label="Clear search">&times;</button>
+            <button id="weatherHomeBtn" class="wx-home-btn hidden" type="button" title="Back to Home weather">Home</button>
+          </div>
+          <div id="weatherSearchMenu" class="wx-dropdown hidden" role="listbox" aria-label="Matching locations"></div>
+        </div>
+        <div id="weatherBody" class="wx-body"></div>
+      </aside>
       <div class="charts-main">
         <div class="charts-toolbar">
           <div class="charts-toolbar-left">
@@ -310,6 +324,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=41"></script>
+  <script src="app.js?v=42"></script>
 </body>
 </html>

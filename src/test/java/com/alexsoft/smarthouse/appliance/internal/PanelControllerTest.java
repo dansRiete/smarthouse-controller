@@ -276,9 +276,25 @@ class PanelControllerTest {
     assertThat(state.weather().condition(), is("Partly Cloudy"));
     assertThat(state.weather().todayRainProb(), is(25));
 
-    var resp = panelController.getWeatherForecast();
+    var resp = panelController.getWeatherForecast(null, null, null, null);
     assertThat(resp.getStatusCode().is2xxSuccessful(), is(true));
     assertThat(resp.getBody(), is(snap));
+
+    var remoteSnap = new WeatherForecastService.WeatherForecastSnapshot(
+        NOW, current, List.of(), List.of(), "Bolzano, IT", "3:25 PM");
+    when(weatherForecastService.getForecastForLocation(46.5, 11.35, "Europe/Rome", "Bolzano, IT"))
+        .thenReturn(Optional.of(remoteSnap));
+    var remoteResp = panelController.getWeatherForecast(46.5, 11.35, "Europe/Rome", "Bolzano, IT");
+    assertThat(remoteResp.getStatusCode().is2xxSuccessful(), is(true));
+    assertThat(remoteResp.getBody().locationName(), is("Bolzano, IT"));
+
+    var loc = new WeatherForecastService.LocationSearchResult(
+        "Bolzano", "Trentino-South Tyrol", "Italy", "IT", 46.5, 11.35, "Europe/Rome", "Bolzano, IT");
+    when(weatherForecastService.searchLocations("Bolz")).thenReturn(List.of(loc));
+    var searchResp = panelController.searchWeatherLocations("Bolz");
+    assertThat(searchResp.getStatusCode().is2xxSuccessful(), is(true));
+    assertThat(searchResp.getBody(), hasSize(1));
+    assertThat(searchResp.getBody().get(0).displayName(), is("Bolzano, IT"));
   }
 
   @Test

@@ -20,7 +20,9 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,14 +39,35 @@ public class WeatherForecastService {
     private static final DateTimeFormatter HOUR_12_FMT = DateTimeFormatter.ofPattern("ha", Locale.US);
     private static final DateTimeFormatter SUN_TIME_FMT = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
 
+    private static final long REMOTE_FORECAST_TTL_MINUTES = 15;
+    private static final long GEO_CACHE_TTL_MINUTES = 10;
+    private static final int MAX_REMOTE_FORECAST_CACHE = 64;
+    private static final int MAX_GEO_CACHE = 128;
+
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
     private final double latitude;
     private final double longitude;
     private final String timezoneId;
     private final String apiBaseUrl;
+    private final String geocodingBaseUrl;
+    private final String homeLocationName;
 
     private final AtomicReference<WeatherForecastSnapshot> cache = new AtomicReference<>();
+    private final Map<String, CachedForecast> remoteForecastCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(MAX_REMOTE_FORECAST_CACHE, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CachedForecast> eldest) {
+                    return size() > MAX_REMOTE_FORECAST_CACHE;
+                }
+            });
+    private final Map<String, CachedGeoResults> geoCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(MAX_GEO_CACHE, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CachedGeoResults> eldest) {
+                    return size() > MAX_GEO_CACHE;
+                }
+            });
 
     @Autowired
     public WeatherForecastService(
@@ -53,7 +76,9 @@ public class WeatherForecastService {
             @Value("${weather.openmeteo.latitude:26.0112}") double latitude,
             @Value("${weather.openmeteo.longitude:-80.1495}") double longitude,
             @Value("${weather.openmeteo.timezone:America/New_York}") String timezoneId,
-            @Value("${weather.openmeteo.baseUrl:https://api.open-meteo.com/v1/forecast}") String apiBaseUrl
+            @Value("${weather.openmeteo.baseUrl:https://api.open-meteo.com/v1/forecast}") String apiBaseUrl,
+            @Value("${weather.openmeteo.geocodingUrl:https://geocoding-api.open-meteo.com/v1/search}") String geocodingBaseUrl,
+            @Value("${weather.openmeteo.locationName:Hollywood, FL}") String homeLocationName
     ) {
         this(
                 restTemplateBuilder
@@ -64,7 +89,9 @@ public class WeatherForecastService {
                 latitude,
                 longitude,
                 timezoneId,
-                apiBaseUrl
+                apiBaseUrl,
+                geocodingBaseUrl,
+                homeLocationName
         );
     }
 
@@ -76,16 +103,103 @@ public class WeatherForecastService {
             String timezoneId,
             String apiBaseUrl
     ) {
+        this(restTemplate, objectMapper, latitude, longitude, timezoneId, apiBaseUrl,
+                "https://geocoding-api.open-meteo.com/v1/search", "Hollywood, FL");
+    }
+
+    WeatherForecastService(
+            RestTemplate restTemplate,
+            ObjectMapper objectMapper,
+            double latitude,
+            double longitude,
+            String timezoneId,
+            String apiBaseUrl,
+            String geocodingBaseUrl,
+            String homeLocationName
+    ) {
         this.restTemplate = restTemplate;
         this.objectMapper = objectMapper;
         this.latitude = latitude;
         this.longitude = longitude;
         this.timezoneId = timezoneId;
         this.apiBaseUrl = apiBaseUrl;
+        this.geocodingBaseUrl = geocodingBaseUrl;
+        this.homeLocationName = (homeLocationName != null && !homeLocationName.isBlank()) ? homeLocationName : "Home";
     }
 
     public Optional<WeatherForecastSnapshot> getLatestForecast() {
         return Optional.ofNullable(cache.get());
+    }
+
+    public List<LocationSearchResult> searchLocations(String rawQuery) {
+        if (rawQuery == null) {
+            return List.of();
+        }
+        String query = rawQuery.trim();
+        if (query.length() < 2) {
+            return List.of();
+        }
+        if (query.length() > 80) {
+            query = query.substring(0, 80);
+        }
+        String cacheKey = query.toLowerCase(Locale.US);
+        LocalDateTime nowUtc = getUtc();
+        CachedGeoResults cached = geoCache.get(cacheKey);
+        if (cached != null && cached.fetchedAtUtc().isAfter(nowUtc.minusMinutes(GEO_CACHE_TTL_MINUTES))) {
+            return cached.results();
+        }
+        try {
+            URI uri = buildGeocodingUri(query);
+            String json = restTemplate.getForObject(uri, String.class);
+            if (json == null || json.isBlank()) {
+                return List.of();
+            }
+            List<LocationSearchResult> parsed = parseGeocodingResponse(json);
+            geoCache.put(cacheKey, new CachedGeoResults(nowUtc, parsed));
+            return parsed;
+        } catch (Exception e) {
+            LOGGER.warn("Failed to search Open-Meteo locations for '{}': {}", query, e.getMessage());
+            return cached != null ? cached.results() : List.of();
+        }
+    }
+
+    public Optional<WeatherForecastSnapshot> getForecastForLocation(double lat, double lon, String timezone, String locationName) {
+        if (!Double.isFinite(lat) || !Double.isFinite(lon) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+            return Optional.empty();
+        }
+        String cleanName = (locationName != null && !locationName.isBlank())
+                ? locationName.trim().substring(0, Math.min(80, locationName.trim().length()))
+                : String.format(Locale.US, "%.2f, %.2f", lat, lon);
+        String cacheKey = String.format(Locale.US, "%.2f,%.2f", lat, lon);
+        LocalDateTime nowUtc = getUtc();
+        CachedForecast cached = remoteForecastCache.get(cacheKey);
+        if (cached != null && cached.fetchedAtUtc().isAfter(nowUtc.minusMinutes(REMOTE_FORECAST_TTL_MINUTES))) {
+            WeatherForecastSnapshot snap = cached.snapshot();
+            String refreshedLocalTime = formatLocalClockTime(nowUtc, cached.zone());
+            return Optional.of(new WeatherForecastSnapshot(
+                    snap.fetchedAtUtc(), snap.current(), snap.hourly(), snap.daily(), cleanName, refreshedLocalTime));
+        }
+
+        String tzParam = resolveTimezoneParam(timezone);
+        try {
+            URI uri = buildUri(lat, lon, tzParam);
+            String json = restTemplate.getForObject(uri, String.class);
+            if (json == null || json.isBlank()) {
+                return Optional.empty();
+            }
+            ZoneId resolvedZone = resolveZoneFromResponseOrParam(json, tzParam);
+            WeatherForecastSnapshot parsed = parseOpenMeteoResponse(json, nowUtc, resolvedZone, cleanName);
+            if (parsed != null) {
+                remoteForecastCache.put(cacheKey, new CachedForecast(nowUtc, resolvedZone, parsed));
+                return Optional.of(parsed);
+            }
+        } catch (Exception e) {
+            LOGGER.warn("Failed to fetch Open-Meteo forecast for {} ({}, {}): {}", cleanName, lat, lon, e.getMessage());
+            if (cached != null) {
+                return Optional.of(cached.snapshot());
+            }
+        }
+        return Optional.empty();
     }
 
     @Scheduled(fixedDelayString = "${weather.openmeteo.refreshMs:900000}", initialDelayString = "5000")
@@ -96,7 +210,7 @@ public class WeatherForecastService {
             if (json == null || json.isBlank()) {
                 return;
             }
-            WeatherForecastSnapshot parsed = parseOpenMeteoResponse(json, getUtc(), ZoneId.of(timezoneId));
+            WeatherForecastSnapshot parsed = parseOpenMeteoResponse(json, getUtc(), ZoneId.of(timezoneId), homeLocationName);
             if (parsed != null) {
                 cache.set(parsed);
             }
@@ -106,22 +220,110 @@ public class WeatherForecastService {
     }
 
     URI buildUri() {
+        return buildUri(latitude, longitude, timezoneId);
+    }
+
+    URI buildUri(double lat, double lon, String tzParam) {
         return UriComponentsBuilder.fromUriString(apiBaseUrl)
-                .queryParam("latitude", String.format(Locale.US, "%.4f", latitude))
-                .queryParam("longitude", String.format(Locale.US, "%.4f", longitude))
+                .queryParam("latitude", String.format(Locale.US, "%.4f", lat))
+                .queryParam("longitude", String.format(Locale.US, "%.4f", lon))
                 .queryParam("current", "temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,precipitation")
                 .queryParam("hourly", "temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,is_day")
                 .queryParam("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset,wind_speed_10m_max,wind_direction_10m_dominant")
                 .queryParam("temperature_unit", "celsius")
                 .queryParam("wind_speed_unit", "mph")
-                .queryParam("timezone", timezoneId)
+                .queryParam("timezone", tzParam)
                 .queryParam("forecast_days", 16)
                 .build()
                 .encode()
                 .toUri();
     }
 
+    URI buildGeocodingUri(String query) {
+        return UriComponentsBuilder.fromUriString(geocodingBaseUrl)
+                .queryParam("name", query)
+                .queryParam("count", 6)
+                .queryParam("language", "en")
+                .queryParam("format", "json")
+                .build()
+                .encode()
+                .toUri();
+    }
+
+    List<LocationSearchResult> parseGeocodingResponse(String json) throws Exception {
+        JsonNode root = objectMapper.readTree(json);
+        JsonNode results = root.path("results");
+        if (!results.isArray()) {
+            return List.of();
+        }
+        List<LocationSearchResult> list = new ArrayList<>();
+        for (JsonNode item : results) {
+            String name = item.path("name").asText("").trim();
+            Double lat = nullableDouble(item.path("latitude"));
+            Double lon = nullableDouble(item.path("longitude"));
+            if (name.isEmpty() || lat == null || lon == null) {
+                continue;
+            }
+            String admin1 = item.path("admin1").asText("").trim();
+            String country = item.path("country").asText("").trim();
+            String countryCode = item.path("country_code").asText("").trim().toUpperCase(Locale.US);
+            String tz = item.path("timezone").asText("auto").trim();
+            String displayName = !countryCode.isEmpty() ? name + ", " + countryCode : name;
+            list.add(new LocationSearchResult(
+                    name,
+                    admin1.isEmpty() ? null : admin1,
+                    country.isEmpty() ? null : country,
+                    countryCode.isEmpty() ? null : countryCode,
+                    lat,
+                    lon,
+                    tz.isEmpty() ? "auto" : tz,
+                    displayName
+            ));
+        }
+        return list;
+    }
+
+    private String resolveTimezoneParam(String timezone) {
+        if (timezone == null || timezone.isBlank() || "auto".equalsIgnoreCase(timezone.trim())) {
+            return "auto";
+        }
+        try {
+            return ZoneId.of(timezone.trim()).getId();
+        } catch (Exception e) {
+            return "auto";
+        }
+    }
+
+    private ZoneId resolveZoneFromResponseOrParam(String json, String tzParam) {
+        try {
+            JsonNode root = objectMapper.readTree(json);
+            String respTz = root.path("timezone").asText("");
+            if (!respTz.isBlank()) {
+                return ZoneId.of(respTz);
+            }
+        } catch (Exception ignored) {
+        }
+        if (tzParam != null && !"auto".equalsIgnoreCase(tzParam)) {
+            try {
+                return ZoneId.of(tzParam);
+            } catch (Exception ignored) {
+            }
+        }
+        return ZoneId.of("UTC");
+    }
+
+    private String formatLocalClockTime(LocalDateTime utc, ZoneId zone) {
+        if (utc == null || zone == null) {
+            return null;
+        }
+        return utc.atZone(ZoneId.of("UTC")).withZoneSameInstant(zone).toLocalDateTime().format(SUN_TIME_FMT);
+    }
+
     WeatherForecastSnapshot parseOpenMeteoResponse(String json, LocalDateTime fetchedAtUtc, ZoneId zone) throws Exception {
+        return parseOpenMeteoResponse(json, fetchedAtUtc, zone, homeLocationName);
+    }
+
+    WeatherForecastSnapshot parseOpenMeteoResponse(String json, LocalDateTime fetchedAtUtc, ZoneId zone, String locationName) throws Exception {
         JsonNode root = objectMapper.readTree(json);
         JsonNode cur = root.path("current");
         JsonNode daily = root.path("daily");
@@ -255,7 +457,8 @@ public class WeatherForecastService {
                 sunsetStr
         );
 
-        return new WeatherForecastSnapshot(fetchedAtUtc, current, hourlyList, dailyList);
+        String localTime = formatLocalClockTime(fetchedAtUtc, zone);
+        return new WeatherForecastSnapshot(fetchedAtUtc, current, hourlyList, dailyList, locationName, localTime);
     }
 
     private LocalDateTime parseCurrentLocalTime(String iso, LocalDateTime fetchedAtUtc, ZoneId zone) {
@@ -402,12 +605,40 @@ public class WeatherForecastService {
         };
     }
 
+    private record CachedForecast(LocalDateTime fetchedAtUtc, ZoneId zone, WeatherForecastSnapshot snapshot) {
+    }
+
+    private record CachedGeoResults(LocalDateTime fetchedAtUtc, List<LocationSearchResult> results) {
+    }
+
+    public record LocationSearchResult(
+            String name,
+            String admin1,
+            String country,
+            String countryCode,
+            double latitude,
+            double longitude,
+            String timezone,
+            String displayName
+    ) {
+    }
+
     public record WeatherForecastSnapshot(
             LocalDateTime fetchedAtUtc,
             CurrentWeather current,
             List<HourlyPoint> hourly,
-            List<DailyPoint> daily
+            List<DailyPoint> daily,
+            String locationName,
+            String localTime
     ) {
+        public WeatherForecastSnapshot(
+                LocalDateTime fetchedAtUtc,
+                CurrentWeather current,
+                List<HourlyPoint> hourly,
+                List<DailyPoint> daily
+        ) {
+            this(fetchedAtUtc, current, hourly, daily, null, null);
+        }
     }
 
     public record CurrentWeather(

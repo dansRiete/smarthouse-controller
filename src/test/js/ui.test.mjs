@@ -260,8 +260,35 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
       const base = buildSampleState(currentLightsLit);
       return { ok: true, json: async () => (stateOverride ? stateOverride(base) : base) };
     }
+    if (pathOnly.endsWith('weather/search')) {
+      return {
+        ok: true,
+        json: async () => ([
+          {
+            name: 'Bolzano',
+            admin1: 'Trentino-South Tyrol',
+            country: 'Italy',
+            countryCode: 'IT',
+            latitude: 46.4983,
+            longitude: 11.3548,
+            timezone: 'Europe/Rome',
+            displayName: 'Bolzano, IT'
+          }
+        ])
+      };
+    }
     if (pathOnly.endsWith('weather')) {
-      return { ok: true, json: async () => buildSampleWeather() };
+      const wx = buildSampleWeather();
+      if (url.includes('lat=')) {
+        wx.locationName = 'Bolzano, IT';
+        wx.localTime = '3:25 PM';
+        wx.current.condition = 'Light Snow';
+        wx.current.tempC = 2.8;
+      } else {
+        wx.locationName = 'Hollywood, FL';
+        wx.localTime = '9:25 AM';
+      }
+      return { ok: true, json: async () => wx };
     }
     if (pathOnly.endsWith('lights')) {
       if (method === 'POST' && parsedBody && parsedBody.action === 'all') {
@@ -445,6 +472,7 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     const outdoorBadge = app.elementsById.get('outdoorBadge');
     const chartsView = app.elementsById.get('chartsView');
     const weatherCard = app.elementsById.get('weatherCard');
+    const weatherBody = app.elementsById.get('weatherBody');
     const chartRangeMenu = app.elementsById.get('chartRangeMenu');
 
     outdoorBadge.dispatch('click');
@@ -452,9 +480,9 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
 
     assert.equal(chartsView.classList.contains('out-split'), true);
     assert.equal(weatherCard.classList.contains('hidden'), false);
-    assert.match(weatherCard.innerHTML, /16-day forecast/);
-    assert.match(weatherCard.innerHTML, /wx-wind-arrow/);
-    assert.match(weatherCard.innerHTML, /wx-day-ah/);
+    assert.match(weatherBody.innerHTML, /16-day forecast/);
+    assert.match(weatherBody.innerHTML, /wx-wind-arrow/);
+    assert.match(weatherBody.innerHTML, /wx-day-ah/);
 
     // Verify all 8 range options are in dropdown
     for (const r of ['1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']) {
@@ -465,15 +493,58 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     const toggleTarget = new FakeElement('button', '', 'wx-expand-btn', { 'data-wx-toggle': '1' });
     weatherCard.dispatch('click', { target: toggleTarget });
     assert.equal(weatherCard.classList.contains('expanded'), true);
-    assert.ok(!weatherCard.innerHTML.includes('wx-hero'), 'Expanded view must hide hero');
-    assert.ok(!weatherCard.innerHTML.includes('EXTENDED OUTLOOK'), 'Expanded view must not show EXTENDED OUTLOOK');
-    assert.equal((weatherCard.innerHTML.match(/class="wx-day-row"/g) || []).length, 16, 'Expanded view must show all 16 days');
+    assert.ok(!weatherBody.innerHTML.includes('wx-hero'), 'Expanded view must hide hero');
+    assert.ok(!weatherBody.innerHTML.includes('EXTENDED OUTLOOK'), 'Expanded view must not show EXTENDED OUTLOOK');
+    assert.equal((weatherBody.innerHTML.match(/class="wx-day-row"/g) || []).length, 16, 'Expanded view must show all 16 days');
 
     // Switch chart to CO2 -> Weather sidebar stays visible on the left!
     const co2Btn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'co2');
     co2Btn.dispatch('click');
     assert.equal(chartsView.classList.contains('out-split'), true, 'Weather sidebar must remain visible on CO2 switch');
     assert.equal(weatherCard.classList.contains('hidden'), false, 'Weather card must not disappear on CO2 switch');
+  });
+
+  test(`${name}: weather location search autocompletes, loads remote city, and resets to Home`, async () => {
+    const app = bootFrontend({ htmlPath, jsPath });
+    await app.flushMicrotasks();
+
+    app.elementsById.get('outdoorBadge').dispatch('click');
+    await app.flushMicrotasks();
+
+    const searchInput = app.elementsById.get('weatherSearchInput');
+    const searchMenu = app.elementsById.get('weatherSearchMenu');
+    const locBar = app.elementsById.get('weatherLocBar');
+    const locTime = app.elementsById.get('weatherLocTime');
+    const homeBtn = app.elementsById.get('weatherHomeBtn');
+    const weatherBody = app.elementsById.get('weatherBody');
+
+    searchInput.value = 'Bolz';
+    searchInput.dispatch('input');
+    app.runTimersByDelay(250);
+    await app.flushMicrotasks();
+
+    assert.equal(searchMenu.classList.contains('hidden'), false, 'Autocomplete dropdown should open');
+    assert.match(searchMenu.innerHTML, /Bolzano/);
+    assert.match(searchMenu.innerHTML, /Trentino-South Tyrol, Italy/);
+
+    const pickTarget = new FakeElement('button', '', 'wx-dd-item', { 'data-wx-pick': '0' });
+    searchMenu.dispatch('click', { target: pickTarget });
+    await app.flushMicrotasks();
+
+    assert.equal(locBar.classList.contains('remote'), true, 'Location bar should highlight for remote city');
+    assert.equal(homeBtn.classList.contains('hidden'), false, 'Home reset button should be visible');
+    assert.equal(locTime.textContent, '3:25 PM', 'Remote city local time should render');
+    assert.match(weatherBody.innerHTML, /Light Snow/);
+    assert.ok(app.fetchCalls.some(c => c.url.includes('weather?lat=46.4983')), 'Should fetch remote coordinates');
+    assert.ok(app.fetchCalls.some(c => c.url.includes('audit') && c.body?.action === 'weather.location'), 'Should audit city selection');
+
+    homeBtn.dispatch('click');
+    await app.flushMicrotasks();
+
+    assert.equal(locBar.classList.contains('remote'), false, 'Home reset should clear remote styling');
+    assert.equal(homeBtn.classList.contains('hidden'), true, 'Home reset should hide Home button');
+    assert.match(weatherBody.innerHTML, /Partly Cloudy/);
+    assert.ok(app.fetchCalls.some(c => c.url.includes('audit') && c.body?.action === 'weather.home'), 'Should audit Home reset');
   });
 
   test(`${name}: shows unhighlighted Unlocked button when AC or DEH is indefinitely turned OFF, keeps amber Locked for timed lock`, async () => {

@@ -13,12 +13,15 @@ import java.time.ZoneId;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -131,5 +134,62 @@ class WeatherForecastServiceTest {
         // Second refresh fails -> previously cached snapshot stays intact
         service.refreshForecast();
         assertThat(service.getLatestForecast().isPresent(), is(true));
+    }
+
+    @Test
+    void searchLocations_parsesOpenMeteoGeocodingAndCachesByQuery() {
+        String geoJson = """
+                {
+                  "results": [
+                    {
+                      "name": "Bolzano",
+                      "admin1": "Trentino-South Tyrol",
+                      "country": "Italy",
+                      "country_code": "it",
+                      "latitude": 46.4983,
+                      "longitude": 11.3548,
+                      "timezone": "Europe/Rome"
+                    }
+                  ]
+                }
+                """;
+        when(restTemplate.getForObject(any(URI.class), eq(String.class))).thenReturn(geoJson);
+
+        WeatherForecastService service = new WeatherForecastService(
+                restTemplate, new ObjectMapper(), 26.0112, -80.1495, "America/New_York", "https://api.open-meteo.com/v1/forecast");
+
+        assertThat(service.searchLocations("a"), is(empty()));
+
+        var first = service.searchLocations("Bolz");
+        assertThat(first, hasSize(1));
+        assertThat(first.get(0).name(), is("Bolzano"));
+        assertThat(first.get(0).displayName(), is("Bolzano, IT"));
+        assertThat(first.get(0).timezone(), is("Europe/Rome"));
+
+        // Second lookup for same query (case-insensitive) hits cache
+        var second = service.searchLocations("bolz");
+        assertThat(second, hasSize(1));
+        verify(restTemplate, times(1)).getForObject(any(URI.class), eq(String.class));
+    }
+
+    @Test
+    void getForecastForLocation_fetchesRemoteCoordinatesCachesAndValidatesBounds() {
+        when(restTemplate.getForObject(any(URI.class), eq(String.class))).thenReturn(SAMPLE_OPEN_METEO_JSON);
+
+        WeatherForecastService service = new WeatherForecastService(
+                restTemplate, new ObjectMapper(), 26.0112, -80.1495, "America/New_York", "https://api.open-meteo.com/v1/forecast");
+
+        assertThat(service.getForecastForLocation(95.0, 10.0, "UTC", "Invalid").isEmpty(), is(true));
+
+        var first = service.getForecastForLocation(46.4983, 11.3548, "Europe/Rome", "Bolzano, IT");
+        assertThat(first.isPresent(), is(true));
+        assertThat(first.get().locationName(), is("Bolzano, IT"));
+        assertThat(first.get().localTime(), is(notNullValue()));
+        assertThat(first.get().daily(), hasSize(6));
+
+        // Second call within TTL hits remote cache
+        var cached = service.getForecastForLocation(46.4983, 11.3548, "Europe/Rome", "Bolzano, IT");
+        assertThat(cached.isPresent(), is(true));
+        verify(restTemplate, times(1)).getForObject(any(URI.class), eq(String.class));
     }
 }

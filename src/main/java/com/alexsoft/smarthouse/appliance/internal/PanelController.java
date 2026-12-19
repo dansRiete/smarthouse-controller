@@ -65,13 +65,29 @@ public class PanelController {
     }
 
     @GetMapping("/weather")
-    public ResponseEntity<WeatherForecastService.WeatherForecastSnapshot> getWeatherForecast() {
+    public ResponseEntity<WeatherForecastService.WeatherForecastSnapshot> getWeatherForecast(
+            @RequestParam(name = "lat", required = false) Double lat,
+            @RequestParam(name = "lon", required = false) Double lon,
+            @RequestParam(name = "tz", required = false) String tz,
+            @RequestParam(name = "name", required = false) String name) {
         if (weatherForecastService == null) {
             return ResponseEntity.noContent().build();
         }
-        return weatherForecastService.getLatestForecast()
+        Optional<WeatherForecastService.WeatherForecastSnapshot> forecast = (lat != null && lon != null)
+                ? weatherForecastService.getForecastForLocation(lat, lon, tz, name)
+                : weatherForecastService.getLatestForecast();
+        return forecast
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @GetMapping("/weather/search")
+    public ResponseEntity<List<WeatherForecastService.LocationSearchResult>> searchWeatherLocations(
+            @RequestParam(name = "q", required = false) String q) {
+        if (weatherForecastService == null) {
+            return ResponseEntity.ok(List.of());
+        }
+        return ResponseEntity.ok(weatherForecastService.searchLocations(q));
     }
 
     @GetMapping("/lights")
