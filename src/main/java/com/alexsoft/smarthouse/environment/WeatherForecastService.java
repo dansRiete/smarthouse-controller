@@ -229,7 +229,7 @@ public class WeatherForecastService {
                 .queryParam("longitude", String.format(Locale.US, "%.4f", lon))
                 .queryParam("current", "temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,precipitation")
                 .queryParam("hourly", "temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,is_day")
-                .queryParam("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset,wind_speed_10m_max,wind_direction_10m_dominant")
+                .queryParam("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,sunrise,sunset,wind_speed_10m_max,wind_direction_10m_dominant")
                 .queryParam("temperature_unit", "celsius")
                 .queryParam("wind_speed_unit", "mph")
                 .queryParam("timezone", tzParam)
@@ -342,11 +342,15 @@ public class WeatherForecastService {
         Double windDirDeg = nullableDouble(cur.path("wind_direction_10m"));
         String windDir = toCompass(windDirDeg);
 
-        // Precompute daily mean absolute humidity (g/m3) from hourly temperature + relative humidity
+        // Precompute daily mean absolute humidity (g/m3) and per-day 3-hourly slots (6a..9p) from hourly arrays
         JsonNode hTimes = hourly.path("time");
         JsonNode hTemps = hourly.path("temperature_2m");
         JsonNode hRhs = hourly.path("relative_humidity_2m");
+        JsonNode hRain = hourly.path("precipitation_probability");
+        JsonNode hCodes = hourly.path("weather_code");
+        JsonNode hIsDay = hourly.path("is_day");
         Map<String, Double> dailyAhByDate = computeDailyMeanAh(hTimes, hTemps, hRhs);
+        Map<String, List<HourlyPoint>> dailyHourlyByDate = buildDailyHourlySlots(hTimes, hTemps, hRain, hCodes, hIsDay);
 
         // Daily forecast (up to 16 days starting today)
         List<DailyPoint> dailyList = new ArrayList<>();
@@ -355,6 +359,7 @@ public class WeatherForecastService {
         JsonNode dMax = daily.path("temperature_2m_max");
         JsonNode dMin = daily.path("temperature_2m_min");
         JsonNode dRain = daily.path("precipitation_probability_max");
+        JsonNode dPrecipSum = daily.path("precipitation_sum");
         JsonNode dUv = daily.path("uv_index_max");
         JsonNode dSunrise = daily.path("sunrise");
         JsonNode dSunset = daily.path("sunset");
@@ -380,12 +385,18 @@ public class WeatherForecastService {
             }
             int code = dCodes.isArray() && i < dCodes.size() ? dCodes.get(i).asInt(0) : 0;
             Integer rainProb = dRain.isArray() && i < dRain.size() ? nullableInt(dRain.get(i)) : null;
+            Double precipMm = dPrecipSum.isArray() && i < dPrecipSum.size() ? nullableDouble(dPrecipSum.get(i)) : null;
+            Double dayUvMax = dUv.isArray() && i < dUv.size() ? nullableDouble(dUv.get(i)) : null;
+            String daySunrise = dSunrise.isArray() && i < dSunrise.size() ? formatSunTime(dSunrise.get(i).asText()) : null;
+            String daySunset = dSunset.isArray() && i < dSunset.size() ? formatSunTime(dSunset.get(i).asText()) : null;
             Double dayWindMph = dWindMax.isArray() && i < dWindMax.size() ? nullableDouble(dWindMax.get(i)) : null;
             Double dayWindDirDeg = dWindDir.isArray() && i < dWindDir.size() ? nullableDouble(dWindDir.get(i)) : null;
             Double dayAhGm3 = dailyAhByDate.get(dateIso);
             String dayLabel = formatDayLabel(dateIso, i);
+            String fullDayLabel = formatFullDayLabel(dateIso, i);
             String icon = wmoToIcon(code, true);
             String cond = wmoToCondition(code);
+            List<HourlyPoint> dayHourly = dailyHourlyByDate.getOrDefault(dateIso, List.of());
 
             if (i == 0) {
                 todayHighC = maxC;
@@ -393,20 +404,21 @@ public class WeatherForecastService {
                 todayRainProb = rainProb;
                 todayCode = code;
                 todayIcon = icon;
-                todayUvMax = dUv.isArray() && i < dUv.size() ? nullableDouble(dUv.get(i)) : null;
-                sunriseStr = dSunrise.isArray() && i < dSunrise.size() ? formatSunTime(dSunrise.get(i).asText()) : null;
-                sunsetStr = dSunset.isArray() && i < dSunset.size() ? formatSunTime(dSunset.get(i).asText()) : null;
+                todayUvMax = dayUvMax;
+                sunriseStr = daySunrise;
+                sunsetStr = daySunset;
             }
-            dailyList.add(new DailyPoint(dateIso, dayLabel, code, cond, icon, minC, maxC, rainProb, dayAhGm3, dayWindMph, dayWindDirDeg));
+            dailyList.add(new DailyPoint(
+                    dateIso, dayLabel, fullDayLabel, code, cond, icon, minC, maxC,
+                    rainProb, precipMm, dayAhGm3, dayWindMph, dayWindDirDeg,
+                    dayUvMax, daySunrise, daySunset, dayHourly
+            ));
         }
 
         // Hourly forecast: pick 6 slots starting from current local hour, every 3 hours (Now, +3h, +6h, +9h, +12h, +15h)
         List<HourlyPoint> hourlyList = new ArrayList<>();
         LocalDateTime nowLocal = parseCurrentLocalTime(cur.path("time").asText(null), fetchedAtUtc, zone)
                 .withMinute(0).withSecond(0).withNano(0);
-        JsonNode hRain = hourly.path("precipitation_probability");
-        JsonNode hCodes = hourly.path("weather_code");
-        JsonNode hIsDay = hourly.path("is_day");
 
         if (hTimes.isArray()) {
             int startIdx = -1;
@@ -490,6 +502,44 @@ public class WeatherForecastService {
         } catch (Exception e) {
             return dateIso;
         }
+    }
+
+    private String formatFullDayLabel(String dateIso, int index) {
+        try {
+            LocalDate d = LocalDate.parse(dateIso);
+            String dow = d.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.US);
+            String mon = d.getMonth().getDisplayName(TextStyle.SHORT, Locale.US);
+            return dow + ", " + mon + " " + d.getDayOfMonth();
+        } catch (Exception e) {
+            return index == 0 ? "Today" : dateIso;
+        }
+    }
+
+    private Map<String, List<HourlyPoint>> buildDailyHourlySlots(
+            JsonNode hTimes, JsonNode hTemps, JsonNode hRain, JsonNode hCodes, JsonNode hIsDay) {
+        if (hTimes == null || !hTimes.isArray()) {
+            return Map.of();
+        }
+        Map<String, List<HourlyPoint>> byDate = new HashMap<>();
+        for (int i = 0; i < hTimes.size(); i++) {
+            String tIso = hTimes.get(i).asText(null);
+            LocalDateTime dt = parseIsoLocalDateTime(tIso);
+            if (dt == null) {
+                continue;
+            }
+            int hr = dt.getHour();
+            if (hr != 6 && hr != 9 && hr != 12 && hr != 15 && hr != 18 && hr != 21) {
+                continue;
+            }
+            String dateKey = tIso.substring(0, 10);
+            Double tC = hTemps.isArray() && i < hTemps.size() ? nullableDouble(hTemps.get(i)) : null;
+            Integer rP = hRain.isArray() && i < hRain.size() ? nullableInt(hRain.get(i)) : null;
+            int code = hCodes.isArray() && i < hCodes.size() ? hCodes.get(i).asInt(0) : 0;
+            boolean day = !hIsDay.isArray() || i >= hIsDay.size() || hIsDay.get(i).asInt(1) == 1;
+            byDate.computeIfAbsent(dateKey, k -> new ArrayList<>(6))
+                    .add(new HourlyPoint(formatHourLabel(dt), tIso, tC, rP, code, wmoToIcon(code, day), day));
+        }
+        return byDate;
     }
 
     private Map<String, Double> computeDailyMeanAh(JsonNode hTimes, JsonNode hTemps, JsonNode hRhs) {
@@ -678,15 +728,21 @@ public class WeatherForecastService {
     public record DailyPoint(
             String dateIso,
             String dayLabel,
+            String fullDayLabel,
             Integer weatherCode,
             String condition,
             String icon,
             Double minC,
             Double maxC,
             Integer rainProb,
+            Double precipMm,
             Double ahGm3,
             Double windMph,
-            Double windDirDeg
+            Double windDirDeg,
+            Double uvMax,
+            String sunrise,
+            String sunset,
+            List<HourlyPoint> hourly
     ) {
     }
 }

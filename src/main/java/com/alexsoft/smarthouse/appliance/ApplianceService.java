@@ -250,6 +250,7 @@ public class ApplianceService {
             LocalDateTime wasLockedUntil = appliance.getLockedUntilUtc();
             appliance.setLocked(false);
             appliance.setLockedUntilUtc(null);
+            appliance.setLockSource(null);
             LOGGER.info("pwr-control '{}' has been unlocked", appliance.getDescription());
             eventRepository.save(Event.builder().utcTime(utc)
                     .type("lock.expired").device(appliance.getCode())

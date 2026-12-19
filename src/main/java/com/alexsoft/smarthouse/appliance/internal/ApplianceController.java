@@ -97,6 +97,7 @@ public class ApplianceController {
                     case "locked":
                         Boolean locked = (Boolean) value;
                         appliance.setLocked(locked);
+                        appliance.setLockSource(Boolean.TRUE.equals(locked) ? Appliance.LOCK_SOURCE_MANUAL : null);
                         eventRepository.save(Event.builder().utcTime(getUtc())
                                 .type("http.locked").device(applianceCode)
                                 .data(dataWithRequester(Map.of("locked", locked), requesterId, ip)).build());
@@ -116,6 +117,9 @@ public class ApplianceController {
                             } else {
                                 Duration duration = Duration.between(LocalDateTime.now(), selectedLockedUntil);
                                 appliance.setLockedUntilUtc(appliance.getLockedUntilUtc().plus(duration));
+                            }
+                            if (appliance.isLocked()) {
+                                appliance.setLockSource(Appliance.LOCK_SOURCE_MANUAL);
                             }
                             eventRepository.save(Event.builder().utcTime(getUtc())
                                     .type("http.lockedUntil").device(applianceCode)

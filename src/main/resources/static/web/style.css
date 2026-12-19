@@ -551,8 +551,136 @@ html, body {
 
 .deh-controls {
   display: grid;
-  grid-template-columns: 0.65fr 1.85fr 0.65fr 0.95fr;
+  grid-template-columns: 0.7fr 2fr 0.7fr;
   gap: 8px;
+}
+
+.deh-hero-stack {
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.deh-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  line-height: 1;
+}
+
+.deh-ah-sub {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.deh-set-ah {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-left: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-btn-fan.is-on-fan {
+  color: var(--cyan);
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.fresh-air-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.13);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #d1fae5;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.fresh-air-banner:hover {
+  background: rgba(16, 185, 129, 0.2);
+}
+
+.fresh-air-ico {
+  color: var(--green);
+  flex-shrink: 0;
+}
+
+.chip.chip-ideal {
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(52, 211, 153, 0.12);
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.14);
+}
+
+.wx-day-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: -2px;
+}
+
+.wx-day-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--cyan);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.wx-today-btn {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  color: var(--cyan);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wx-today-btn:hover {
+  background: rgba(56, 189, 248, 0.24);
+}
+
+.wx-hero-lo-big {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  margin-left: 3px;
+}
+
+.wx-day-row {
+  cursor: pointer;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.wx-day-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.wx-day-row.is-selected {
+  background: rgba(56, 189, 248, 0.11);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.wx-day-row.is-selected .wx-day-name {
+  color: var(--cyan);
 }
 
 .deh-controls .power-btn {
@@ -1537,7 +1665,7 @@ html, body {
 
 .wx-col-hdr {
   display: grid;
-  grid-template-columns: 46px 20px 28px 28px 1fr 28px 30px 34px;
+  grid-template-columns: 46px 20px 36px 28px 1fr 28px 30px 34px;
   align-items: center;
   gap: 5px;
   font-size: 0.6rem;
@@ -1567,7 +1695,7 @@ html, body {
 }
 
 .weather-card.expanded .wx-day-row {
-  grid-template-columns: 46px 20px 28px 28px 1fr 28px 30px 34px;
+  grid-template-columns: 46px 20px 36px 28px 1fr 28px 30px 34px;
   font-size: 0.76rem;
   line-height: 1.15;
 }
@@ -1729,7 +1857,7 @@ html, body {
   .wx-day-row,
   .weather-card.expanded .wx-day-row,
   .wx-col-hdr {
-    grid-template-columns: 44px 18px 26px 25px 1fr 25px 28px 32px;
+    grid-template-columns: 44px 18px 34px 25px 1fr 25px 28px 32px;
     gap: 4px;
   }
 }

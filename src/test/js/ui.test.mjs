@@ -171,15 +171,25 @@ function buildSampleWeather() {
     daily.push({
       dateIso: `2026-12-${String((day % 28) + 1).padStart(2, '0')}`,
       dayLabel: i === 0 ? 'Today' : `Day ${day}`,
+      fullDayLabel: i === 0 ? 'Friday, Dec 18' : `Weekday, Dec ${day}`,
       weatherCode: 2,
-      condition: 'Partly Cloudy',
-      icon: 'partly',
+      condition: i === 2 ? 'Showers' : 'Partly Cloudy',
+      icon: i === 2 ? 'rain' : 'partly',
       minC: 18 + (i % 4),
       maxC: 25 + (i % 3),
-      rainProb: i * 5 % 60,
+      rainProb: (i * 15) % 80,
+      precipMm: i === 2 ? 5.4 : (i % 3 === 0 ? 0.0 : 1.2),
       ahGm3: 12 + (i % 8),
       windMph: 8 + (i % 10),
-      windDirDeg: (i * 30) % 360
+      windDirDeg: (i * 30) % 360,
+      uvMax: 4 + (i % 4),
+      sunrise: '7:02 AM',
+      sunset: '5:35 PM',
+      hourly: [
+        { label: '6a', tempC: 19.0, rainProb: 10, icon: 'cloud' },
+        { label: '9a', tempC: 22.0, rainProb: 35, icon: 'partly' },
+        { label: '12p', tempC: 25.0, rainProb: 55, icon: 'rain' }
+      ]
     });
   }
   return {
@@ -576,6 +586,72 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     assert.equal(app.elementsById.get('dehLockBtn').classList.contains('hidden'), false, 'Timed-locked DEH should remain visible');
     assert.equal(app.elementsById.get('dehLockBtn').classList.contains('locked'), true, 'Timed-locked DEH should keep amber highlight');
     assert.match(app.elementsById.get('dehLockLabel').textContent, /^Locked /);
+  });
+
+  test(`${name}: fresh-air banner, DEH AH sub-labels, FAN header pill, and clickable weather days with daily mm / hourly %`, async () => {
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        // AC set 24.44C -> [19.552, 25.44]; DEH set 11.5 -> <= 13.8
+        s.outdoor = { locationId: 'OUTDOOR', temp: 20.5, rh: 60, ah: 10.2 };
+        s.appliances.FAN.state = 'ON';
+        return s;
+      }
+    });
+    await app.flushMicrotasks();
+
+    // Fresh-air match -> banner visible + OUT pill glowing
+    const freshBanner = app.elementsById.get('acFreshAirBanner');
+    const outdoorBadge = app.elementsById.get('outdoorBadge');
+    assert.equal(freshBanner.classList.contains('hidden'), false, 'Fresh-air banner should appear when temp & AH match');
+    assert.equal(outdoorBadge.classList.contains('chip-ideal'), true, 'OUT badge should glow emerald on fresh-air match');
+
+    // Design 2 DEH AH sub-labels
+    assert.equal(app.elementsById.get('dehActualAh').textContent, 'AH 11.2g');
+    assert.equal(app.elementsById.get('dehSetAh').textContent, '· 11.5g');
+
+    // Layout 2 FAN header pill
+    const fanBtn = app.elementsById.get('fanPowerBtn');
+    assert.equal(fanBtn.textContent, 'FAN ON');
+    assert.equal(fanBtn.classList.contains('pill-btn-fan'), true);
+    assert.equal(fanBtn.classList.contains('is-on-fan'), true);
+
+    // Click fresh-air banner -> opens Weather with daily mm & hourly %
+    freshBanner.dispatch('click');
+    await app.flushMicrotasks();
+    const weatherCard = app.elementsById.get('weatherCard');
+    const weatherBody = app.elementsById.get('weatherBody');
+    assert.equal(weatherCard.classList.contains('hidden'), false);
+    assert.match(weatherBody.innerHTML, /5\.4mm/, 'Daily list should show precipitation amount in mm');
+    assert.match(weatherBody.innerHTML, /15%/, 'Hourly strip should keep rain probability %');
+
+    // Click Day 20 (idx 2) -> switches top hero to Day 20 detail + ← Today button
+    const day2Target = new FakeElement('div', '', 'wx-day-row', { 'data-wx-day': '2' });
+    weatherCard.dispatch('click', { target: day2Target });
+    assert.match(weatherBody.innerHTML, /Weekday, Dec 20/);
+    assert.match(weatherBody.innerHTML, /← Today/);
+    assert.match(weatherBody.innerHTML, /Showers/);
+    assert.match(weatherBody.innerHTML, /55%/, 'Selected day hourly strip should show %');
+
+    // Click ← Today -> returns to live Today view
+    const todayTarget = new FakeElement('button', '', 'wx-today-btn', { 'data-wx-today': '1' });
+    weatherCard.dispatch('click', { target: todayTarget });
+    assert.ok(!weatherBody.innerHTML.includes('← Today'), 'Clicking ← Today should return to live current weather');
+    assert.match(weatherBody.innerHTML, /Feels /);
+
+    // Out-of-range AH (> 12.0g) hides fresh-air banner
+    const appHumid = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.outdoor = { locationId: 'OUTDOOR', temp: 22.0, rh: 85, ah: 16.5 };
+        return s;
+      }
+    });
+    await appHumid.flushMicrotasks();
+    assert.equal(appHumid.elementsById.get('acFreshAirBanner').classList.contains('hidden'), true, 'High outdoor AH must hide fresh-air banner');
+    assert.equal(appHumid.elementsById.get('outdoorBadge').classList.contains('chip-ideal'), false);
   });
 }
 

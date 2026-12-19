@@ -390,40 +390,42 @@ public class BalconyDoorClimateService {
 
         if (acOpt.isPresent()) {
             Appliance ac = acOpt.get();
+            boolean acManuallyLocked = !fromRecovery && ac.isManuallyLocked();
             if (!fromRecovery) {
-                boolean acIndefinitelyLockedOff = ac.isLocked()
-                        && ac.getLockedUntilUtc() == null
-                        && ac.getState() == OFF;
-                nextAcLockedByDoor = !acIndefinitelyLockedOff;
-                nextAcPrevUntil = (ac.isLocked() && ac.getLockedUntilUtc() != null)
+                nextAcLockedByDoor = !acManuallyLocked;
+                nextAcPrevUntil = (!acManuallyLocked && ac.isLocked() && ac.getLockedUntilUtc() != null)
                         ? ac.getLockedUntilUtc()
                         : null;
             }
-            if (ac.getState() != OFF) {
-                applianceFacade.toggle(ac, OFF, utc, "balcony-door", true);
-            }
-            if (nextAcLockedByDoor) {
-                ac.setLocked(true);
-                ac.setLockedUntilUtc(null);
-                applianceRepository.save(ac);
+            if (!acManuallyLocked) {
+                if (ac.getState() != OFF) {
+                    applianceFacade.toggle(ac, OFF, utc, "balcony-door", true);
+                }
+                if (nextAcLockedByDoor) {
+                    ac.setLocked(true);
+                    ac.setLockedUntilUtc(null);
+                    ac.setLockSource(Appliance.LOCK_SOURCE_DOOR);
+                    applianceRepository.save(ac);
+                }
             }
         }
 
         if (dehOpt.isPresent()) {
             Appliance deh = dehOpt.get();
+            boolean dehManuallyLocked = !fromRecovery && deh.isManuallyLocked();
             if (!fromRecovery) {
-                boolean dehIndefinitelyLockedOff = deh.isLocked()
-                        && deh.getLockedUntilUtc() == null
-                        && deh.getState() == OFF;
-                nextDehLockedByDoor = !dehIndefinitelyLockedOff;
+                nextDehLockedByDoor = !dehManuallyLocked;
             }
-            if (deh.getState() != OFF) {
-                applianceFacade.toggle(deh, OFF, utc, "balcony-door", true);
-            }
-            if (nextDehLockedByDoor) {
-                deh.setLocked(true);
-                deh.setLockedUntilUtc(null);
-                applianceRepository.save(deh);
+            if (!dehManuallyLocked) {
+                if (deh.getState() != OFF) {
+                    applianceFacade.toggle(deh, OFF, utc, "balcony-door", true);
+                }
+                if (nextDehLockedByDoor) {
+                    deh.setLocked(true);
+                    deh.setLockedUntilUtc(null);
+                    deh.setLockSource(Appliance.LOCK_SOURCE_DOOR);
+                    applianceRepository.save(deh);
+                }
             }
         }
 
@@ -477,12 +479,14 @@ public class BalconyDoorClimateService {
             if (deh != null && dehDoorLock) {
                 deh.setLocked(true);
                 deh.setLockedUntilUtc(null);
+                deh.setLockSource(Appliance.LOCK_SOURCE_DOOR);
                 applianceRepository.save(deh);
             }
 
             applianceFacade.toggle(ac, ON, utc, "balcony-door-recovery", true);
             ac.setLocked(true);
             ac.setLockedUntilUtc(null);
+            ac.setLockSource(Appliance.LOCK_SOURCE_DOOR);
             applianceRepository.save(ac);
 
             PersistedState toPersist;
@@ -647,9 +651,11 @@ public class BalconyDoorClimateService {
             if (acPrevUntil != null && acPrevUntil.isAfter(utc)) {
                 ac.setLocked(true);
                 ac.setLockedUntilUtc(acPrevUntil);
+                ac.setLockSource(Appliance.LOCK_SOURCE_CYCLE);
             } else {
                 ac.setLocked(false);
                 ac.setLockedUntilUtc(null);
+                ac.setLockSource(null);
             }
             if (turnAcOff && ac.getState() == ON) {
                 applianceFacade.toggle(ac, OFF, utc, "balcony-door-recovery-done", true);
@@ -664,9 +670,11 @@ public class BalconyDoorClimateService {
             if (minOffUntil != null && minOffUntil.isAfter(utc)) {
                 deh.setLocked(true);
                 deh.setLockedUntilUtc(minOffUntil);
+                deh.setLockSource(Appliance.LOCK_SOURCE_CYCLE);
             } else {
                 deh.setLocked(false);
                 deh.setLockedUntilUtc(null);
+                deh.setLockSource(null);
             }
             applianceRepository.save(deh);
         }

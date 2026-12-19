@@ -10,7 +10,7 @@
   <title>SmartHouse Panel</title>
   <link rel="icon" type="image/png" href="logo.png?v=1">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=48">
+  <link rel="stylesheet" href="style.css?v=49">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -73,6 +73,7 @@
             <span id="acStatusPill" class="status-pill status-idle">IDLE</span>
           </div>
           <div class="card-header-actions">
+            <button id="fanPowerBtn" class="pill-btn pill-btn-fan" type="button" title="Toggle AC air handler fan">FAN OFF</button>
             <button id="acOffBtn" class="pill-btn pill-btn-off" type="button" title="Turn off AC and lock indefinitely"><svg class="power-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg><span>OFF</span></button>
             <button id="acLockBtn" class="pill-btn" type="button">
               <span id="acLockLabel">Unlocked</span>
@@ -84,6 +85,11 @@
           <div id="acDoorBanner" class="door-banner"></div>
           <button id="acDoorCancelBtn" class="door-banner-cancel hidden" type="button" title="Cancel AC humidity recovery" aria-label="Cancel AC humidity recovery">✕</button>
         </div>
+
+        <button id="acFreshAirBanner" class="fresh-air-banner hidden" type="button" title="View outdoor weather forecast">
+          <svg class="fresh-air-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>
+          <span>Outside matches target — open windows</span>
+        </button>
 
         <div class="thermostat-center">
           <div class="temp-hero-row">
@@ -138,11 +144,14 @@
 
           <div class="deh-metrics">
             <div id="dehHeroRow" class="deh-primary" title="">
-              <span id="dehActualRh" class="metric-big">--</span>
-              <span class="metric-unit">%</span>
+              <div class="deh-hero-top">
+                <span id="dehActualRh" class="metric-big">--</span>
+                <span class="metric-unit">%</span>
+              </div>
+              <span id="dehActualAh" class="deh-ah-sub"></span>
             </div>
             <div id="dehTargetStrip" class="deh-secondary" title="">
-              <div class="deh-target-line">SET <strong id="dehSetValue">--%</strong></div>
+              <div class="deh-target-line">SET <strong id="dehSetValue">--%</strong><span id="dehSetAh" class="deh-set-ah"></span></div>
               <div id="dehHystBar" class="hyst-bar hyst-bar-deh">
                 <span id="dehLowDelta" class="hyst-delta delta-deh hidden"></span>
                 <span id="dehOffAtLabel" class="hyst-end">--%</span>
@@ -159,7 +168,6 @@
             <button id="dehDownBtn" class="step-btn step-btn-sm" type="button" aria-label="Decrease humidity target">−</button>
             <button id="dehPowerBtn" class="power-btn power-btn-sm" type="button">DEHUMIDIFIER OFF</button>
             <button id="dehUpBtn" class="step-btn step-btn-sm" type="button" aria-label="Increase humidity target">+</button>
-            <button id="fanPowerBtn" class="power-btn power-btn-sm power-btn-fan" type="button">FAN OFF</button>
           </div>
 
           <div id="roomHumRow" class="room-mini-row"></div>
@@ -331,6 +339,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=55"></script>
+  <script src="app.js?v=56"></script>
 </body>
 </html>

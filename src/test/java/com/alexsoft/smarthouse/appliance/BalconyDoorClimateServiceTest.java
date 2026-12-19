@@ -458,4 +458,55 @@ class BalconyDoorClimateServiceTest {
         assertThat(service.getStatus(tCheck).mode(), is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
         assertThat(ac.getState(), is(ON));
     }
+
+    @Test
+    void manualLockOnDehOrAc_ignoresOpenBalconyDoorWhileCycleLockStillPauses() {
+        // DEH has a manual timed ON lock; AC has an automatic min-on cycle lock
+        deh.setState(ON, T0.minusMinutes(5));
+        deh.setLocked(true);
+        deh.setLockedUntilUtc(T0.plusHours(2));
+        deh.setLockSource(Appliance.LOCK_SOURCE_MANUAL);
+
+        ac.setState(ON, T0.minusMinutes(2));
+        ac.setLocked(true);
+        ac.setLockedUntilUtc(T0.plusMinutes(15));
+        ac.setLockSource(Appliance.LOCK_SOURCE_CYCLE);
+
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+
+        // Manually locked DEH ignores the open door and stays ON with its manual lock intact
+        assertThat(deh.getState(), is(ON));
+        assertThat(deh.isLocked(), is(true));
+        assertThat(deh.getLockSource(), is(Appliance.LOCK_SOURCE_MANUAL));
+        assertThat(service.getStatus(T0.plusSeconds(60)).dehLockedByDoor(), is(false));
+
+        // Cycle-locked AC is paused by the open door as normal
+        assertThat(ac.getState(), is(OFF));
+        assertThat(ac.getLockSource(), is(Appliance.LOCK_SOURCE_DOOR));
+        assertThat(service.getStatus(T0.plusSeconds(60)).acLockedByDoor(), is(true));
+
+        // Closing the door does not touch the manual lock on DEH
+        deh.setActual(9.0);
+        service.onDoorContactChanged(false, T0.plusMinutes(5));
+        service.evaluate(T0.plusMinutes(5).plusSeconds(10));
+        assertThat(deh.getState(), is(ON));
+        assertThat(deh.isLocked(), is(true));
+        assertThat(deh.getLockSource(), is(Appliance.LOCK_SOURCE_MANUAL));
+    }
+
+    @Test
+    void manualIndefiniteLockOnAcOn_ignoresOpenBalconyDoor() {
+        ac.setState(ON, T0.minusMinutes(10));
+        ac.setLocked(true);
+        ac.setLockedUntilUtc(null);
+        ac.setLockSource(Appliance.LOCK_SOURCE_MANUAL);
+
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+
+        assertThat(ac.getState(), is(ON));
+        assertThat(ac.isLocked(), is(true));
+        assertThat(service.getStatus(T0.plusSeconds(60)).acLockedByDoor(), is(false));
+    }
 }

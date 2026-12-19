@@ -30,6 +30,10 @@ import static com.alexsoft.smarthouse.core.util.Constants.APPLICATION_OPERATION_
 @Setter
 public class Appliance {
 
+    public static final String LOCK_SOURCE_MANUAL = "manual";
+    public static final String LOCK_SOURCE_CYCLE = "cycle";
+    public static final String LOCK_SOURCE_DOOR = "door";
+
     @Id
     private String code;
     private String description;
@@ -42,6 +46,8 @@ public class Appliance {
     private Double consumptionKwh;
     private boolean locked = false;
     private LocalDateTime lockedUntilUtc;
+    @Column(length = 16)
+    private String lockSource;
     private Double setting;
     private Double scheduledSetting;
     private Double actual;
@@ -89,6 +95,17 @@ public class Appliance {
             }
             this.state = state;
         }
+    }
+
+    @JsonIgnore
+    public boolean isManuallyLocked() {
+        if (!locked) {
+            return false;
+        }
+        if (LOCK_SOURCE_MANUAL.equals(lockSource)) {
+            return true;
+        }
+        return lockSource == null && lockedUntilUtc == null;
     }
 
     @JsonIgnore

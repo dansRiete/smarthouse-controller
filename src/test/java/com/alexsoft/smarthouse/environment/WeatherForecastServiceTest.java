@@ -63,6 +63,7 @@ class WeatherForecastServiceTest {
                 "temperature_2m_max": [26.9, 27.7, 27.3, 23.6, 23.1, 24.0],
                 "temperature_2m_min": [23.0, 22.2, 18.8, 14.9, 20.3, 21.0],
                 "precipitation_probability_max": [21, 55, 81, 5, 40, 10],
+                "precipitation_sum": [0.0, 5.4, 12.2, 0.0, 1.1, 0.2],
                 "uv_index_max": [4.6, 4.5, 2.6, 5.1, 3.1, 4.9],
                 "sunrise": ["2026-12-13T06:58", "2026-12-14T06:59", "2026-12-15T06:59", "2026-12-16T07:00", "2026-12-17T07:00", "2026-12-18T07:01"],
                 "sunset": ["2026-12-13T17:30", "2026-12-14T17:31", "2026-12-15T17:31", "2026-12-16T07:32", "2026-12-17T17:32", "2026-12-18T17:33"],
@@ -106,8 +107,16 @@ class WeatherForecastServiceTest {
         assertThat(snap.daily().get(0).windMph(), is(12.4));
         assertThat(snap.daily().get(0).windDirDeg(), is(135.0));
         assertThat(snap.daily().get(1).dayLabel(), is("Mon 14"));
+        assertThat(snap.daily().get(1).fullDayLabel(), is("Monday, Dec 14"));
+        assertThat(snap.daily().get(1).precipMm(), is(5.4));
+        assertThat(snap.daily().get(1).uvMax(), is(4.5));
+        assertThat(snap.daily().get(1).sunrise(), is("6:59 AM"));
+        assertThat(snap.daily().get(1).sunset(), is("5:31 PM"));
+        assertThat(snap.daily().get(1).hourly(), hasSize(3)); // 6a, 9a, 12p present in sample
+        assertThat(snap.daily().get(1).hourly().get(0).label(), is("6a"));
         assertThat(snap.daily().get(1).ahGm3(), is(notNullValue()));
         assertThat(snap.daily().get(2).rainProb(), is(81));
+        assertThat(snap.daily().get(2).precipMm(), is(12.2));
         assertThat(snap.daily().get(3).icon(), is("sun"));
         assertThat(snap.daily().get(5).dayLabel(), is("Fri 18"));
     }

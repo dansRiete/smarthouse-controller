@@ -52,6 +52,7 @@
     homeWeatherForecast: null,
     weatherLocation: null,
     weatherExpanded: false,
+    weatherSelectedDayIdx: 0,
     weatherFetchSeq: 0,
     weatherSearchResults: [],
     weatherSearchTimer: null,
@@ -115,6 +116,7 @@
     acDoorBannerWrap: document.getElementById('acDoorBannerWrap'),
     acDoorBanner: document.getElementById('acDoorBanner'),
     acDoorCancelBtn: document.getElementById('acDoorCancelBtn'),
+    acFreshAirBanner: document.getElementById('acFreshAirBanner'),
     acActualValue: document.getElementById('acActualValue'),
     acActualUnit: document.getElementById('acActualUnit'),
     acSetValue: document.getElementById('acSetValue'),
@@ -139,8 +141,10 @@
     dehBucketAlert: document.getElementById('dehBucketAlert'),
     dehHeroRow: document.getElementById('dehHeroRow'),
     dehActualRh: document.getElementById('dehActualRh'),
+    dehActualAh: document.getElementById('dehActualAh'),
     dehTargetStrip: document.getElementById('dehTargetStrip'),
     dehSetValue: document.getElementById('dehSetValue'),
+    dehSetAh: document.getElementById('dehSetAh'),
     dehHystBar: document.getElementById('dehHystBar'),
     dehLowDelta: document.getElementById('dehLowDelta'),
     dehOffAtLabel: document.getElementById('dehOffAtLabel'),
@@ -638,6 +642,12 @@
       el.outdoorBadge.classList.add('hidden');
     }
 
+    const freshAirMatch = isFreshAirMatch(d.outdoor, d.appliances && d.appliances.AC, d.appliances && d.appliances.DEH);
+    el.outdoorBadge.classList.toggle('chip-ideal', freshAirMatch);
+    if (el.acFreshAirBanner) {
+      el.acFreshAirBanner.classList.toggle('hidden', !freshAirMatch);
+    }
+
     const refTempC = resolveDehRefTempC();
     const liveTempC = resolveLiveIndoorTempC();
 
@@ -739,12 +749,16 @@
       const highRh = dehHighAh != null ? Math.round(ahToRh(dehHighAh, liveTempC)) : null;
 
       el.dehActualRh.textContent = rhHero != null ? `${rhHero}` : '--';
+      if (el.dehActualAh) {
+        el.dehActualAh.textContent = deh.actual != null ? `AH ${deh.actual.toFixed(1)}g` : '';
+      }
       el.dehHeroRow.title = deh.actual != null ? `Absolute humidity: ${deh.actual.toFixed(1)} g/m³` : '';
 
       const showAh = Date.now() < state.showDehAhUntilMs;
-      el.dehSetValue.textContent = setRh != null
-        ? `${setRh}%${showAh && deh.setting != null ? `(${formatAhShort(deh.setting)})` : ''}`
-        : '--%';
+      el.dehSetValue.textContent = setRh != null ? `${setRh}%` : '--%';
+      if (el.dehSetAh) {
+        el.dehSetAh.textContent = deh.setting != null ? `· ${formatAhShort(deh.setting)}g` : '';
+      }
       el.dehOffAtLabel.textContent = lowRh != null
         ? `${lowRh}%${showAh && dehLowAh != null ? `(${formatAhShort(dehLowAh)})` : ''}`
         : '--%';
@@ -802,7 +816,7 @@
     if (fan) {
       const isOn = fan.state === 'ON';
       el.fanPowerBtn.textContent = isOn ? 'FAN ON' : 'FAN OFF';
-      el.fanPowerBtn.className = 'power-btn power-btn-fan' + (isOn ? ' is-on-fan' : '');
+      el.fanPowerBtn.className = 'pill-btn pill-btn-fan' + (isOn ? ' is-on-fan' : '');
       el.fanPowerBtn.classList.remove('hidden');
     } else {
       el.fanPowerBtn.classList.add('hidden');
@@ -906,6 +920,14 @@
     } finally {
       el.acDoorCancelBtn.disabled = false;
     }
+  }
+
+  function isFreshAirMatch(outdoor, ac, deh) {
+    if (!outdoor || outdoor.temp == null || outdoor.ah == null) return false;
+    if (!ac || ac.setting == null || !deh || deh.setting == null) return false;
+    return outdoor.temp >= ac.setting * 0.80
+      && outdoor.temp <= ac.setting + 1.0
+      && outdoor.ah <= deh.setting * 1.20;
   }
 
   function renderLockButton(btn, label, appliance, isOffLocked = false) {
@@ -1368,6 +1390,7 @@
     };
     state.weatherLocation = chosen;
     state.weatherForecast = null;
+    state.weatherSelectedDayIdx = 0;
     saveRecentWeatherLocation(chosen);
     if (el.weatherSearchInput) {
       el.weatherSearchInput.value = '';
@@ -1388,6 +1411,7 @@
     const wasRemote = Boolean(state.weatherLocation);
     state.weatherLocation = null;
     state.weatherForecast = state.homeWeatherForecast;
+    state.weatherSelectedDayIdx = 0;
     if (el.weatherSearchInput) {
       el.weatherSearchInput.value = '';
     }
@@ -1421,6 +1445,11 @@
     return `${Math.round(ahGm3)}g`;
   }
 
+  function fmtWxPrecipMm(mm) {
+    if (mm == null || !Number.isFinite(mm) || mm < 0.05) return '—';
+    return mm >= 10 ? `${Math.round(mm)}mm` : `${mm.toFixed(1)}mm`;
+  }
+
   function buildWeatherCardHtml(wx) {
     if (!wx || !wx.current) {
       return `<div class="wx-loading">Loading weather forecast…</div>`;
@@ -1429,7 +1458,15 @@
     const allDaily = wx.daily || [];
     const canExpand = allDaily.length > 5;
     const expanded = Boolean(state.weatherExpanded && canExpand);
-    const visibleDaily = expanded ? allDaily : allDaily.slice(0, 5);
+    const selectedIdx = (state.weatherSelectedDayIdx >= 0 && state.weatherSelectedDayIdx < allDaily.length)
+      ? state.weatherSelectedDayIdx
+      : 0;
+
+    let visibleStart = 0;
+    if (!expanded && allDaily.length > 5 && selectedIdx >= 5) {
+      visibleStart = Math.min(allDaily.length - 5, Math.max(0, selectedIdx - 2));
+    }
+    const visibleDaily = expanded ? allDaily : allDaily.slice(visibleStart, visibleStart + 5);
 
     const mins = visibleDaily.map(x => x.minC).filter(v => v != null);
     const maxs = visibleDaily.map(x => x.maxC).filter(v => v != null);
@@ -1439,9 +1476,12 @@
 
     const icoSize = expanded ? 14 : 18;
     const arrowSize = expanded ? 9 : 11;
-    const dailyHtml = visibleDaily.map(day => {
-      const rain = day.rainProb != null ? day.rainProb : 0;
-      const rainCls = rain >= 40 ? 'wx-rain-hi' : 'wx-rain-lo';
+    const dailyHtml = visibleDaily.map((day, offset) => {
+      const dayIdx = expanded ? offset : (visibleStart + offset);
+      const isSelected = !expanded && dayIdx === selectedIdx;
+      const precipVal = day.precipMm;
+      const precipStr = fmtWxPrecipMm(precipVal);
+      const precipCls = (precipVal != null && precipVal >= 0.1) ? 'wx-rain-hi' : 'wx-rain-lo';
       const leftPct = day.minC != null ? Math.max(0, Math.min(100, ((day.minC - globalMin) / span) * 100)) : 0;
       const rightPct = day.maxC != null ? Math.max(leftPct + 6, Math.min(100, ((day.maxC - globalMin) / span) * 100)) : 100;
       const widthPct = Math.max(8, rightPct - leftPct);
@@ -1450,10 +1490,10 @@
       const windVal = day.windMph != null ? Math.round(day.windMph) : '--';
       const windHtml = `${windArrowSvg(day.windDirDeg, arrowSize)}<span>${windVal}</span>`;
       return `
-        <div class="wx-day-row">
+        <div class="wx-day-row${isSelected ? ' is-selected' : ''}" data-wx-day="${dayIdx}" role="button" tabindex="0">
           <span class="wx-day-name">${escapeHtml(day.dayLabel)}</span>
           <span class="wx-day-ico">${weatherSvg(day.icon, icoSize)}</span>
-          <span class="wx-day-rain ${rainCls}">${rain}%</span>
+          <span class="wx-day-rain ${precipCls}">${precipStr}</span>
           <span class="wx-day-lo">${fmtWxTemp(day.minC)}</span>
           <div class="wx-range-track">
             <div class="wx-range-fill" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></div>
@@ -1468,34 +1508,92 @@
     if (expanded) {
       return `
         <div class="wx-col-hdr">
-          <span>Day</span><span></span><span>Rain</span><span>Lo</span><span></span><span>Hi</span><span>AH</span><span>Wind</span>
+          <span>Day</span><span></span><span>mm</span><span>Lo</span><span></span><span>Hi</span><span>AH</span><span>Wind</span>
         </div>
         <div class="wx-daily wx-daily-expanded">${dailyHtml}</div>
         <button type="button" class="wx-expand-btn" data-wx-toggle="1">▴ Back to today</button>
       `;
     }
 
+    const selectedDay = selectedIdx > 0 ? allDaily[selectedIdx] : null;
     const unit = tempUnit();
-    const curTemp = c.tempC != null ? Math.round(state.useFahrenheit ? cToF(c.tempC) : c.tempC) : '--';
-    const feelsStr = fmtWxTemp(c.feelsLikeC);
-    const hiStr = fmtWxTemp(c.todayHighC);
-    const loStr = fmtWxTemp(c.todayLowC);
+    let heroHtml;
+    let hourlySlots;
 
-    const metaParts = [];
-    if (c.ahGm3 != null) {
-      metaParts.push(`<span class="wx-meta-item">AH <strong class="${wxAhClass(c.ahGm3)}">${fmtWxAh(c.ahGm3)}</strong></span>`);
-    }
-    if (c.windMph != null) {
-      metaParts.push(`<span class="wx-meta-item wx-meta-wind">${windArrowSvg(c.windDirDeg, 11)} ${Math.round(c.windMph)} mph</span>`);
-    }
-    if (c.uvMax != null) {
-      metaParts.push(`<span class="wx-meta-item">UV ${Math.round(c.uvMax)}</span>`);
-    }
-    if (c.sunset) {
-      metaParts.push(`<span class="wx-meta-item">Sunset ${escapeHtml(c.sunset)}</span>`);
+    if (selectedDay) {
+      const hiStr = fmtWxTemp(selectedDay.maxC);
+      const loStr = fmtWxTemp(selectedDay.minC);
+      const subParts = [];
+      if (selectedDay.rainProb != null) subParts.push(`Rain ${selectedDay.rainProb}%`);
+      if (selectedDay.precipMm != null && selectedDay.precipMm >= 0.05) subParts.push(fmtWxPrecipMm(selectedDay.precipMm));
+      if (selectedDay.sunrise) subParts.push(`Sunrise ${escapeHtml(selectedDay.sunrise)}`);
+      const metaParts = [];
+      if (selectedDay.ahGm3 != null) {
+        metaParts.push(`<span class="wx-meta-item">AH <strong class="${wxAhClass(selectedDay.ahGm3)}">${fmtWxAh(selectedDay.ahGm3)}</strong></span>`);
+      }
+      if (selectedDay.windMph != null) {
+        metaParts.push(`<span class="wx-meta-item wx-meta-wind">${windArrowSvg(selectedDay.windDirDeg, 11)} ${Math.round(selectedDay.windMph)} mph</span>`);
+      }
+      if (selectedDay.uvMax != null) {
+        metaParts.push(`<span class="wx-meta-item">UV ${Math.round(selectedDay.uvMax)}</span>`);
+      }
+      if (selectedDay.sunset) {
+        metaParts.push(`<span class="wx-meta-item">Sunset ${escapeHtml(selectedDay.sunset)}</span>`);
+      }
+      heroHtml = `
+        <div class="wx-hero">
+          <div class="wx-day-banner">
+            <span class="wx-day-tag">${escapeHtml(selectedDay.fullDayLabel || selectedDay.dayLabel)}</span>
+            <button type="button" class="wx-today-btn" data-wx-today="1">← Today</button>
+          </div>
+          <div class="wx-hero-main">
+            <span class="wx-hero-ico">${weatherSvg(selectedDay.icon, 36)}</span>
+            <span class="wx-hero-temp">${hiStr}<span class="wx-hero-lo-big">/ ${loStr}</span></span>
+            <div class="wx-hero-copy">
+              <div class="wx-hero-cond">${escapeHtml(selectedDay.condition || '')}</div>
+              <div class="wx-hero-sub">${subParts.join(' · ')}</div>
+            </div>
+          </div>
+          <div class="wx-meta-line">${metaParts.join('<span class="wx-meta-sep">·</span>')}</div>
+        </div>
+      `;
+      hourlySlots = (selectedDay.hourly && selectedDay.hourly.length > 0) ? selectedDay.hourly : (wx.hourly || []);
+    } else {
+      const curTemp = c.tempC != null ? Math.round(state.useFahrenheit ? cToF(c.tempC) : c.tempC) : '--';
+      const feelsStr = fmtWxTemp(c.feelsLikeC);
+      const hiStr = fmtWxTemp(c.todayHighC);
+      const loStr = fmtWxTemp(c.todayLowC);
+
+      const metaParts = [];
+      if (c.ahGm3 != null) {
+        metaParts.push(`<span class="wx-meta-item">AH <strong class="${wxAhClass(c.ahGm3)}">${fmtWxAh(c.ahGm3)}</strong></span>`);
+      }
+      if (c.windMph != null) {
+        metaParts.push(`<span class="wx-meta-item wx-meta-wind">${windArrowSvg(c.windDirDeg, 11)} ${Math.round(c.windMph)} mph</span>`);
+      }
+      if (c.uvMax != null) {
+        metaParts.push(`<span class="wx-meta-item">UV ${Math.round(c.uvMax)}</span>`);
+      }
+      if (c.sunset) {
+        metaParts.push(`<span class="wx-meta-item">Sunset ${escapeHtml(c.sunset)}</span>`);
+      }
+      heroHtml = `
+        <div class="wx-hero">
+          <div class="wx-hero-main">
+            <span class="wx-hero-ico">${weatherSvg(c.icon, 40)}</span>
+            <span class="wx-hero-temp">${curTemp}<span class="wx-hero-unit">${unit}</span></span>
+            <div class="wx-hero-copy">
+              <div class="wx-hero-cond">${escapeHtml(c.condition || '')}</div>
+              <div class="wx-hero-sub">Feels ${feelsStr} · H ${hiStr} L ${loStr}</div>
+            </div>
+          </div>
+          <div class="wx-meta-line">${metaParts.join('<span class="wx-meta-sep">·</span>')}</div>
+        </div>
+      `;
+      hourlySlots = wx.hourly || [];
     }
 
-    const hourlyHtml = (wx.hourly || []).map(h => {
+    const hourlyHtml = hourlySlots.map(h => {
       const rain = h.rainProb != null ? h.rainProb : 0;
       const rainCls = rain >= 30 ? 'wx-rain-hi' : 'wx-rain-lo';
       return `
@@ -1513,17 +1611,7 @@
       : '';
 
     return `
-      <div class="wx-hero">
-        <div class="wx-hero-main">
-          <span class="wx-hero-ico">${weatherSvg(c.icon, 40)}</span>
-          <span class="wx-hero-temp">${curTemp}<span class="wx-hero-unit">${unit}</span></span>
-          <div class="wx-hero-copy">
-            <div class="wx-hero-cond">${escapeHtml(c.condition || '')}</div>
-            <div class="wx-hero-sub">Feels ${feelsStr} · H ${hiStr} L ${loStr}</div>
-          </div>
-        </div>
-        <div class="wx-meta-line">${metaParts.join('<span class="wx-meta-sep">·</span>')}</div>
-      </div>
+      ${heroHtml}
       <div class="wx-divider"></div>
       <div class="wx-hourly">${hourlyHtml}</div>
       <div class="wx-divider"></div>
@@ -1893,6 +1981,12 @@
   bindTileChartClick(el.dehCard, 'ah');
   bindTileChartClick(el.co2Card, 'co2');
   el.outdoorBadge.addEventListener('click', () => openChart('out'));
+  if (el.acFreshAirBanner) {
+    el.acFreshAirBanner.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openChart('out');
+    });
+  }
   if (el.brandHomeBtn) {
     el.brandHomeBtn.addEventListener('click', () => {
       if (state.activeTab === 'charts') {
@@ -2084,6 +2178,25 @@
       state.weatherExpanded = !state.weatherExpanded;
       renderWeatherCardContent();
       auditUiAction(state.weatherExpanded ? 'weather.expand' : 'weather.collapse', 'WEATHER');
+      return;
+    }
+    if (e.target.closest('[data-wx-today]')) {
+      state.weatherSelectedDayIdx = 0;
+      state.weatherExpanded = false;
+      renderWeatherCardContent();
+      auditUiAction('weather.day', 'WEATHER', { dayIdx: 0 });
+      return;
+    }
+    const dayEl = e.target.closest('[data-wx-day]');
+    if (dayEl) {
+      const idx = Number(dayEl.getAttribute('data-wx-day'));
+      if (Number.isInteger(idx) && idx >= 0) {
+        state.weatherSelectedDayIdx = idx;
+        state.weatherExpanded = false;
+        renderWeatherCardContent();
+        const picked = state.weatherForecast && state.weatherForecast.daily && state.weatherForecast.daily[idx];
+        auditUiAction('weather.day', 'WEATHER', { dayIdx: idx, date: picked ? picked.dateIso : null });
+      }
     }
   });
 
