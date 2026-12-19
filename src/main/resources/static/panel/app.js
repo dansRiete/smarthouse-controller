@@ -636,7 +636,7 @@
       updateLightsButton();
     }
 
-    // Outdoor badge (P1): [svg] OUT 80°F (27°C) · 75% (21mg/m³)
+    // Outdoor badge (P1): [svg] OUT 80°F (27°C) · 75% (21g)
     if (d.outdoor && d.outdoor.temp != null) {
       const fStr = Math.round(cToF(d.outdoor.temp));
       const cStr = Math.round(d.outdoor.temp);
@@ -644,10 +644,10 @@
       if (d.outdoor.rh != null) {
         humHtml = ` <span class="chip-sep">·</span> <span class="chip-hi">${Math.round(d.outdoor.rh)}%</span>`;
         if (d.outdoor.ah != null) {
-          humHtml += ` <span class="chip-dim">(${Math.round(d.outdoor.ah)}mg/m³)</span>`;
+          humHtml += ` <span class="chip-dim">(${Math.round(d.outdoor.ah)}g)</span>`;
         }
       } else if (d.outdoor.ah != null) {
-        humHtml = ` <span class="chip-sep">·</span> <span class="chip-dim">${Math.round(d.outdoor.ah)}mg/m³</span>`;
+        humHtml = ` <span class="chip-sep">·</span> <span class="chip-dim">${Math.round(d.outdoor.ah)}g</span>`;
       }
       const wxIconHtml = d.weather && d.weather.icon
         ? `<span class="chip-wx-icon" aria-hidden="true">${weatherSvg(d.weather.icon, 18)}</span>`
@@ -764,7 +764,7 @@
       const highRh = dehHighAh != null ? Math.round(ahToRh(dehHighAh, liveTempC)) : null;
 
       el.dehActualRh.textContent = rhHero != null ? `${rhHero}` : '--';
-      el.dehHeroRow.title = deh.actual != null ? `Absolute humidity: ${deh.actual.toFixed(1)} mg/m³` : '';
+      el.dehHeroRow.title = deh.actual != null ? `Absolute humidity: ${deh.actual.toFixed(1)} g/m³` : '';
 
       const showAh = Date.now() < state.showDehAhUntilMs;
       el.dehSetValue.textContent = setRh != null

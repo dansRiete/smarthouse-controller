@@ -225,7 +225,7 @@
     return Math.round(((f - 32.0) * 5.0 / 9.0) * 100) / 100;
   }
 
-  // Saturation absolute humidity (g/m³, labeled mg/m³ in SmartHouse),
+  // Saturation absolute humidity (g/m³),
   // matching TempUtils.calculateAbsoluteHumidity / calculateRelativeHumidityV2:
   // ah = 6.112 * exp(17.67 * T / (243.5 + T)) * rh * 2.1674 / (273.15 + T)
   function satAhAtTempC(tempC) {
@@ -607,7 +607,7 @@
       updateLightsButton();
     }
 
-    // Outdoor badge: OUT 80°F (27°C) · 75% (21mg/m³) — integer outdoor temps
+    // Outdoor badge: OUT 80°F (27°C) · 75% (21g) — integer outdoor temps
     if (d.outdoor && d.outdoor.temp != null) {
       const fStr = Math.round(cToF(d.outdoor.temp));
       const cStr = Math.round(d.outdoor.temp);
@@ -615,10 +615,10 @@
       if (d.outdoor.rh != null) {
         humHtml = ` <span class="chip-sep">·</span> <span class="chip-hi">${Math.round(d.outdoor.rh)}%</span>`;
         if (d.outdoor.ah != null) {
-          humHtml += ` <span class="chip-dim">(${Math.round(d.outdoor.ah)}mg/m³)</span>`;
+          humHtml += ` <span class="chip-dim">(${Math.round(d.outdoor.ah)}g)</span>`;
         }
       } else if (d.outdoor.ah != null) {
-        humHtml = ` <span class="chip-sep">·</span> <span class="chip-dim">${Math.round(d.outdoor.ah)}mg/m³</span>`;
+        humHtml = ` <span class="chip-sep">·</span> <span class="chip-dim">${Math.round(d.outdoor.ah)}g</span>`;
       }
       const wxIconHtml = d.weather && d.weather.icon
         ? `<span class="chip-wx-icon" aria-hidden="true">${weatherSvg(d.weather.icon, 18)}</span>`
@@ -708,7 +708,7 @@
 
     el.roomHumRow.innerHTML = rooms.map(r => {
       const rhText = r.rh != null ? `${Math.round(r.rh)}%` : '--%';
-      const ahTip = r.ah != null ? `AH ${r.ah.toFixed(1)} mg/m³` : '';
+      const ahTip = r.ah != null ? `AH ${r.ah.toFixed(1)} g/m³` : '';
       return `
         <div class="room-mini${r.stale ? ' stale' : ''}" title="${escapeHtml(ahTip)}">
           <span class="room-mini-name">${escapeHtml(r.label)}</span>
@@ -739,7 +739,7 @@
       const highRh = dehHighAh != null ? Math.round(ahToRh(dehHighAh, liveTempC)) : null;
 
       el.dehActualRh.textContent = rhHero != null ? `${rhHero}` : '--';
-      el.dehHeroRow.title = deh.actual != null ? `Absolute humidity: ${deh.actual.toFixed(1)} mg/m³` : '';
+      el.dehHeroRow.title = deh.actual != null ? `Absolute humidity: ${deh.actual.toFixed(1)} g/m³` : '';
 
       const showAh = Date.now() < state.showDehAhUntilMs;
       el.dehSetValue.textContent = setRh != null
@@ -776,7 +776,7 @@
       const lowAhStr = dehLowAh != null ? dehLowAh.toFixed(2) : '--';
       const highAhStr = dehHighAh != null ? dehHighAh.toFixed(2) : '--';
       const actualAhStr = deh.actual != null ? deh.actual.toFixed(1) : '--';
-      const tip = `AH ${actualAhStr} · SET ${setAhStr} · OFF ${lowAhStr} · ON ${highAhStr} mg/m³`;
+      const tip = `AH ${actualAhStr} · SET ${setAhStr} · OFF ${lowAhStr} · ON ${highAhStr} g/m³`;
       el.dehTargetStrip.title = tip;
       el.dehHystBar.title = tip;
 
@@ -873,7 +873,7 @@
       const startStr = startRh != null ? `${startRh}%` : '';
       const targetStr = targetRh != null ? `${targetRh}%` : '';
       const tipDetail = door.recoveryTargetAh != null
-        ? `${progressPct != null ? `${progressPct}% · ` : ''}AH ${currentAh != null ? currentAh.toFixed(1) : '--'} → ${door.recoveryTargetAh.toFixed(1)} mg/m³${door.recoveryStartAh != null ? ` (started ${door.recoveryStartAh.toFixed(1)})` : ''}`
+        ? `${progressPct != null ? `${progressPct}% · ` : ''}AH ${currentAh != null ? currentAh.toFixed(1) : '--'} → ${door.recoveryTargetAh.toFixed(1)} g/m³${door.recoveryStartAh != null ? ` (started ${door.recoveryStartAh.toFixed(1)})` : ''}`
         : '';
       el.acDoorBannerWrap.classList.remove('hidden');
       el.acDoorBanner.innerHTML = `

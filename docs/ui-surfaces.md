@@ -22,7 +22,7 @@ All interactive surfaces share the same visual design and core controls:
 - **Palette**: `#080b12` OLED background, `#101520` cards, `#171e2d` elevated controls, `#232c40` borders, `#f3f5f8` text, `#38bdf8` AC blue, `#4ade80` DEH/CO₂ green, `#f59e0b` lock amber, `#a855f7` quiet/severe violet.
 - **3 Primary Cards** (no permanent bottom charts):
   - **`CLIMATE · AC`** — hero temperature, setpoint, hysteresis range bar with overshoot deltas, balcony-door pause / AC humidity recovery progress bar, `− / AC ON-OFF / +`, `⏻ OFF` (lock indefinitely), cumulative Lock modal (`+10m / +30m / +1h / +6h / Lock Indefinitely`), per-room temperatures.
-  - **`HUMIDITY · DEH`** — hero RH% (tap hero for 5s AH mg/m³ reveal), setpoint & hysteresis bar, quiet-hours pill (`QUIET` replaces redundant `IDLE` between 22:00–09:00; shows `RUNNING` + `QUIET` if manually turned on), bucket-full alert banner, `− / DEHUMIDIFIER / + / FAN`, per-room RH%.
+  - **`HUMIDITY · DEH`** — hero RH% (tap hero for 5s AH g/m³ reveal), setpoint & hysteresis bar, quiet-hours pill (`QUIET` replaces redundant `IDLE` between 22:00–09:00; shows `RUNNING` + `QUIET` if manually turned on), bucket-full alert banner, `− / DEHUMIDIFIER / + / FAN`, per-room RH%.
   - **`AIR QUALITY · CO₂`** — per-room ppm bars (400–1900 ppm scale) and `Last ventilated (<600 ppm)` age.
 - **Click-to-Open Charts & Weather**:
   - Tap **AC** → Temperature chart, **DEH** → Humidity chart, **CO₂** → CO₂ chart (from the legend-less Grafana `smarthouse-panel` dashboard).

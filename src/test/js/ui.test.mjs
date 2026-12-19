@@ -395,6 +395,9 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     await app.flushMicrotasks();
 
     const unitBtn = app.elementsById.get('unitToggleBtn');
+    const outdoorBadge = app.elementsById.get('outdoorBadge');
+    assert.match(outdoorBadge.innerHTML, /\(17g\)/, 'OUT badge should display AH in g matching weather widget');
+    assert.ok(!outdoorBadge.innerHTML.includes('mg/m'), 'OUT badge must not display mg/m³');
     assert.equal(unitBtn.textContent, '°C', 'When showing Fahrenheit, toggle button should display °C');
 
     unitBtn.dispatch('click');
