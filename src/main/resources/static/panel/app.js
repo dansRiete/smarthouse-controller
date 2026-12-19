@@ -707,7 +707,7 @@
         },
         acLow, ac.setting, acHigh, ac.actual,
         'ind-ac', isOffLocked, acLowDeltaText, acHighDeltaText,
-        isOn ? 'DOWN' : 'UP'
+        ac.trendDirection || (isOn ? 'DOWN' : 'UP')
       );
 
       if (isOffLocked) {
@@ -808,7 +808,7 @@
         },
         dehLowAh, deh.setting, dehHighAh, deh.actual,
         'ind-deh', isOffLocked, dehLowDeltaText, dehHighDeltaText,
-        (isOn || (ac && ac.state === 'ON')) ? 'DOWN' : 'UP'
+        deh.trendDirection || ((isOn || (ac && ac.state === 'ON')) ? 'DOWN' : 'UP')
       );
 
       if (isOffLocked || (!isOn && isQuiet)) {

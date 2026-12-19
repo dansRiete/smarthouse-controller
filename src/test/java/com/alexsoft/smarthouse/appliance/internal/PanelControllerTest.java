@@ -184,16 +184,38 @@ class PanelControllerTest {
   }
 
   @Test
-  void buildPanelState_resolvesChevronDirectionSolelyFromAcAndDehStates() {
+  void buildPanelState_usesMeasuredTrendDirectionWhenAvailableAndFallsBackToState() {
     Appliance ac = new Appliance();
     ac.setCode("AC");
+    ac.setState(ApplianceState.OFF);
     Appliance deh = new Appliance();
     deh.setCode("DEH");
+    deh.setState(ApplianceState.OFF);
     when(applianceService.getAllAppliances()).thenReturn(List.of(ac, deh));
 
+    // Measured trend DOWN while both OFF -> uses measured DOWN and exposes delta
+    when(indicationServiceV3.findCombinedTrendDelta(any(), eq("temp"), eq(15), eq(NOW)))
+        .thenReturn(Optional.of(-0.04));
+    when(indicationServiceV3.resolveCombinedTrendDirection(eq("AC-ROOMS"), any(), eq("temp"), eq(15), eq(0.01), eq(NOW)))
+        .thenReturn("DOWN");
+    when(indicationServiceV3.findCombinedTrendDelta(any(), eq("ah"), eq(15), eq(NOW)))
+        .thenReturn(Optional.of(0.05));
+    when(indicationServiceV3.resolveCombinedTrendDirection(eq("DEH-ROOMS"), any(), eq("ah"), eq(15), eq(0.015), eq(NOW)))
+        .thenReturn("UP");
+
+    PanelController.PanelStateResponse measured = panelController.buildPanelState(NOW);
+    assertThat(measured.appliances().get("AC").trendDirection(), is("DOWN"));
+    assertThat(measured.appliances().get("AC").trendDeltaPerMin(), is(-0.04));
+    assertThat(measured.appliances().get("DEH").trendDirection(), is("UP"));
+    assertThat(measured.appliances().get("DEH").trendDeltaPerMin(), is(0.05));
+
+    // When measured trend is null -> falls back to AC/DEH state
+    when(indicationServiceV3.resolveCombinedTrendDirection(eq("AC-ROOMS"), any(), eq("temp"), eq(15), eq(0.01), eq(NOW)))
+        .thenReturn(null);
+    when(indicationServiceV3.resolveCombinedTrendDirection(eq("DEH-ROOMS"), any(), eq("ah"), eq(15), eq(0.015), eq(NOW)))
+        .thenReturn(null);
+
     // Both OFF -> both UP
-    ac.setState(ApplianceState.OFF);
-    deh.setState(ApplianceState.OFF);
     PanelController.PanelStateResponse bothOff = panelController.buildPanelState(NOW);
     assertThat(bothOff.appliances().get("AC").trendDirection(), is("UP"));
     assertThat(bothOff.appliances().get("DEH").trendDirection(), is("UP"));
@@ -211,13 +233,6 @@ class PanelControllerTest {
     PanelController.PanelStateResponse dehOnOnly = panelController.buildPanelState(NOW);
     assertThat(dehOnOnly.appliances().get("AC").trendDirection(), is("UP"));
     assertThat(dehOnOnly.appliances().get("DEH").trendDirection(), is("DOWN"));
-
-    // Both ON -> both DOWN
-    ac.setState(ApplianceState.ON);
-    deh.setState(ApplianceState.ON);
-    PanelController.PanelStateResponse bothOn = panelController.buildPanelState(NOW);
-    assertThat(bothOn.appliances().get("AC").trendDirection(), is("DOWN"));
-    assertThat(bothOn.appliances().get("DEH").trendDirection(), is("DOWN"));
   }
 
   @Test

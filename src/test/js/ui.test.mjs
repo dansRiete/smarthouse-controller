@@ -696,3 +696,28 @@ for (const [label, htmlPath, jsPath, search, expectedRequester, expectedAuditPat
     }
   });
 }
+
+for (const [name, htmlPath, jsPath] of [
+  ['panel', PANEL_HTML_PATH, PANEL_JS_PATH],
+  ['web', WEB_HTML_PATH, WEB_JS_PATH]
+]) {
+  test(`${name}: hysteresis chevron respects measured backend trendDirection over ON/OFF state`, async () => {
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.appliances.AC.state = 'OFF';
+        s.appliances.AC.trendDirection = 'DOWN';
+        s.appliances.DEH.state = 'ON';
+        s.appliances.DEH.trendDirection = 'UP';
+        return s;
+      }
+    });
+    await app.flushMicrotasks();
+
+    const acInd = app.elementsById.get('acHystIndicator');
+    const dehInd = app.elementsById.get('dehHystIndicator');
+    assert.ok(acInd.className.includes('dir-down'), `${name}: AC OFF with trendDirection=DOWN should show dir-down`);
+    assert.ok(dehInd.className.includes('dir-up'), `${name}: DEH ON with trendDirection=UP should show dir-up`);
+  });
+}
