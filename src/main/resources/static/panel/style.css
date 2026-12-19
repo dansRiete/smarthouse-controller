@@ -407,6 +407,10 @@ html, body {
   gap: 2px;
 }
 
+.weather-card.expanded .wx-search-wrap {
+  display: none;
+}
+
 .weather-card.expanded .wx-loc-bar {
   min-height: 24px;
   padding: 2px 8px;

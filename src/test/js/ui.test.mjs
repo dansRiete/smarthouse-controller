@@ -397,6 +397,7 @@ test('HTML and JS DOM IDs stay in sync for both panel and web', () => {
     assert.ok(!html.includes('Outside matches target — open windows'), `${name}: fresh-air banner must not use em-dash`);
     assert.ok(!/\.wx-day-row\s*\{[^}]*margin:\s*0\s+-/s.test(css), `${name}: .wx-day-row must not use negative horizontal margin`);
     assert.match(css, /\.wx-daily-expanded\s*\{[^}]*overflow-x:\s*hidden/s, `${name}: .wx-daily-expanded should hide horizontal overflow`);
+    assert.match(css, /\.weather-card\.expanded\s+\.wx-search-wrap\s*\{[^}]*display:\s*none/s, `${name}: expanded 16-day weather should hide search bar`);
     assert.ok(!htmlIds.has('chartsBackBtn'), `${name}: chartsBackBtn should stay removed`);
     assert.ok(!htmlIds.has('lightsBadge'), `${name}: lightsBadge should stay removed`);
   }
