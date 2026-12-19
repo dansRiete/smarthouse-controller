@@ -494,6 +494,27 @@ html, body {
   transform: scaleX(-1);
 }
 
+.hyst-indicator.dir-flat svg {
+  display: none;
+}
+
+.hyst-indicator.dir-flat::after {
+  content: '';
+  display: block;
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.hyst-indicator.dir-flat.at-end-left {
+  justify-content: flex-start;
+}
+
+.hyst-indicator.dir-flat.at-end-right {
+  justify-content: flex-end;
+}
+
 .hyst-indicator.ind-ac {
   color: rgba(56, 189, 248, 0.94);
 }

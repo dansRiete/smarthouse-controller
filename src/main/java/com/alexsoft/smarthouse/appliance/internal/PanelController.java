@@ -49,9 +49,9 @@ public class PanelController {
     private static final long VENTILATED_LOOKBACK_DAYS = 14;
     private static final double DEH_OPERATING_POWER_WATTS = 50.0;
     private static final long DEH_ANOMALY_DELAY_MINUTES = 5;
-    private static final int TREND_WINDOW_SECONDS = 15;
-    private static final double TEMP_TREND_DEADBAND_C = 0.01;
-    private static final double AH_TREND_DEADBAND = 0.015;
+    private static final int TREND_WINDOW_SECONDS = 120;
+    private static final double TEMP_TREND_DEADBAND_C = 0.02;
+    private static final double AH_TREND_DEADBAND = 0.03;
 
     private final ApplianceService applianceService;
     private final IndicationServiceV3 indicationServiceV3;
@@ -298,27 +298,16 @@ public class PanelController {
 
         String trendDirection = null;
         Double trendDeltaPerMin = null;
-        List<String> trendSensors = (appliance.getReferenceSensors() != null && !appliance.getReferenceSensors().isEmpty())
-                ? appliance.getReferenceSensors()
-                : DEFAULT_ROOMS;
         if ("AC".equals(appliance.getCode())) {
             trendDeltaPerMin = indicationServiceV3
-                    .findCombinedTrendDelta(trendSensors, "temp", TREND_WINDOW_SECONDS, utc)
+                    .findTrendDelta(ApplianceService.AVERAGE_LOCATION_ID, "temp", TREND_WINDOW_SECONDS, utc)
                     .orElse(null);
-            trendDirection = indicationServiceV3.resolveCombinedTrendDirection(
-                    "AC-ROOMS", trendSensors, "temp", TREND_WINDOW_SECONDS, TEMP_TREND_DEADBAND_C, utc);
-            if (trendDirection == null) {
-                trendDirection = appliance.getState() == ON ? "DOWN" : "UP";
-            }
+            trendDirection = resolveStableTrendDirection(trendDeltaPerMin, TEMP_TREND_DEADBAND_C);
         } else if ("DEH".equals(appliance.getCode())) {
             trendDeltaPerMin = indicationServiceV3
-                    .findCombinedTrendDelta(trendSensors, "ah", TREND_WINDOW_SECONDS, utc)
+                    .findTrendDelta(ApplianceService.AVERAGE_LOCATION_ID, "ah", TREND_WINDOW_SECONDS, utc)
                     .orElse(null);
-            trendDirection = indicationServiceV3.resolveCombinedTrendDirection(
-                    "DEH-ROOMS", trendSensors, "ah", TREND_WINDOW_SECONDS, AH_TREND_DEADBAND, utc);
-            if (trendDirection == null) {
-                trendDirection = (appliance.getState() == ON || acOn) ? "DOWN" : "UP";
-            }
+            trendDirection = resolveStableTrendDirection(trendDeltaPerMin, AH_TREND_DEADBAND);
         }
 
         return new ApplianceView(
@@ -340,6 +329,13 @@ public class PanelController {
                 trendDirection,
                 trendDeltaPerMin
         );
+    }
+
+    private static String resolveStableTrendDirection(Double delta, double deadband) {
+        if (delta == null || Math.abs(delta) <= deadband) {
+            return "FLAT";
+        }
+        return delta > 0 ? "UP" : "DOWN";
     }
 
     private List<String> resolveRoomLocations(Appliance ac) {

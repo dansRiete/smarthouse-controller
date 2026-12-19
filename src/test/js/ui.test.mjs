@@ -719,5 +719,19 @@ for (const [name, htmlPath, jsPath] of [
     const dehInd = app.elementsById.get('dehHystIndicator');
     assert.ok(acInd.className.includes('dir-down'), `${name}: AC OFF with trendDirection=DOWN should show dir-down`);
     assert.ok(dehInd.className.includes('dir-up'), `${name}: DEH ON with trendDirection=UP should show dir-up`);
+
+    // FLAT trend renders stable vertical line (dir-flat) instead of chevron
+    const flatApp = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.appliances.AC.trendDirection = 'FLAT';
+        s.appliances.DEH.trendDirection = 'FLAT';
+        return s;
+      }
+    });
+    await flatApp.flushMicrotasks();
+    assert.ok(flatApp.elementsById.get('acHystIndicator').className.includes('dir-flat'), `${name}: AC FLAT should render dir-flat`);
+    assert.ok(flatApp.elementsById.get('dehHystIndicator').className.includes('dir-flat'), `${name}: DEH FLAT should render dir-flat`);
   });
 }

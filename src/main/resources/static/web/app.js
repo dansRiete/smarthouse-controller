@@ -573,7 +573,9 @@
       return;
     }
 
-    const dirCls = trendDirection === 'DOWN' ? 'dir-down' : 'dir-up';
+    const dirCls = trendDirection === 'FLAT'
+      ? 'dir-flat'
+      : (trendDirection === 'DOWN' ? 'dir-down' : 'dir-up');
     const eps = 0.001;
     if (actualVal <= lowVal + eps) {
       els.indicator.style.left = '';
@@ -682,7 +684,7 @@
         },
         acLow, ac.setting, acHigh, ac.actual,
         'ind-ac', isOffLocked, acLowDeltaText, acHighDeltaText,
-        ac.trendDirection || (isOn ? 'DOWN' : 'UP')
+        ac.trendDirection || 'FLAT'
       );
 
       if (isOffLocked) {
@@ -783,7 +785,7 @@
         },
         dehLowAh, deh.setting, dehHighAh, deh.actual,
         'ind-deh', isOffLocked, dehLowDeltaText, dehHighDeltaText,
-        deh.trendDirection || ((isOn || (ac && ac.state === 'ON')) ? 'DOWN' : 'UP')
+        deh.trendDirection || 'FLAT'
       );
 
       const setAhStr = deh.setting != null ? deh.setting.toFixed(2) : '--';
