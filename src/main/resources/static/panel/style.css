@@ -389,8 +389,8 @@ html, body {
 }
 
 .weather-card.expanded {
-  padding: 8px 11px 7px;
-  gap: 4px;
+  padding: 6px 10px 6px;
+  gap: 3px;
 }
 
 .wx-body {
@@ -404,7 +404,12 @@ html, body {
 }
 
 .weather-card.expanded .wx-body {
-  gap: 3px;
+  gap: 2px;
+}
+
+.weather-card.expanded .wx-loc-bar {
+  min-height: 24px;
+  padding: 2px 8px;
 }
 
 .wx-search-wrap {
@@ -787,16 +792,17 @@ html, body {
 .wx-daily {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 
 .wx-daily-expanded {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   justify-content: space-between;
-  gap: 1px;
-  padding-right: 2px;
+  gap: 0;
+  padding-right: 0;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
@@ -811,7 +817,7 @@ html, body {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
-  padding-bottom: 2px;
+  padding: 0 4px 2px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -834,8 +840,16 @@ html, body {
 
 .weather-card.expanded .wx-day-row {
   grid-template-columns: 44px 16px 33px 25px 1fr 25px 27px 29px;
-  font-size: 0.69rem;
-  line-height: 1.05;
+  font-size: 0.67rem;
+  line-height: 1.0;
+  padding: 1px 4px;
+  margin: 0;
+  border-radius: 5px;
+}
+
+.weather-card.expanded .wx-day-ico svg {
+  width: 13px;
+  height: 13px;
 }
 
 .wx-day-name {
@@ -888,11 +902,15 @@ html, body {
 }
 
 .wx-ah-mid {
-  color: var(--text-dim);
+  color: var(--amber);
 }
 
 .wx-ah-muggy {
-  color: var(--amber);
+  color: var(--red);
+}
+
+.wx-ah-unknown {
+  color: var(--text-dim);
 }
 
 .wx-day-wind {
@@ -1676,14 +1694,16 @@ html, body {
   justify-content: center;
   gap: 6px;
   width: 100%;
-  padding: 5px 10px;
-  border-radius: 10px;
+  padding: 4px 10px;
+  border-radius: 9px;
   background: rgba(16, 185, 129, 0.13);
   border: 1px solid rgba(52, 211, 153, 0.42);
   color: #d1fae5;
   font-family: inherit;
   font-size: 0.74rem;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
@@ -1744,11 +1764,10 @@ html, body {
 
 .wx-day-row {
   cursor: pointer;
-  padding: 2px 5px;
-  margin: 0 -5px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
+  padding: 2px 4px;
+  margin: 0;
+  border-radius: 6px;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .wx-day-row:hover {
@@ -1757,7 +1776,7 @@ html, body {
 
 .wx-day-row.is-selected {
   background: rgba(56, 189, 248, 0.11);
-  border-color: rgba(56, 189, 248, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
 }
 
 .wx-day-row.is-selected .wx-day-name {
@@ -2260,7 +2279,11 @@ body.embed-desktop .wx-meta-line {
 }
 
 body.embed-desktop .wx-daily {
-  gap: 3px;
+  gap: 2px;
+}
+
+body.embed-desktop .wx-daily-expanded {
+  gap: 0;
 }
 
 body.embed-desktop .wx-day-row {
@@ -2269,14 +2292,26 @@ body.embed-desktop .wx-day-row {
   font-size: 0.7rem;
 }
 
+body.embed-desktop .weather-card.expanded .wx-day-row {
+  padding: 0 3px;
+  font-size: 0.64rem;
+  line-height: 1.0;
+}
+
+body.embed-desktop .weather-card.expanded .wx-day-ico svg {
+  width: 12px;
+  height: 12px;
+}
+
 body.embed-desktop .wx-col-hdr {
   grid-template-columns: 42px 18px 32px 24px 1fr 24px 27px 29px;
   gap: 3px;
+  padding: 0 3px 2px;
 }
 
 body.embed-desktop .wx-expand-btn {
-  padding: 4px 6px;
-  font-size: 0.68rem;
+  padding: 3px 6px;
+  font-size: 0.66rem;
 }
 
 /* Intercom / Voice Messages */

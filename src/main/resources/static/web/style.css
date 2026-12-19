@@ -616,14 +616,16 @@ html, body {
   justify-content: center;
   gap: 6px;
   width: 100%;
-  padding: 6px 10px;
+  padding: 7px 12px;
   border-radius: 10px;
   background: rgba(16, 185, 129, 0.13);
   border: 1px solid rgba(52, 211, 153, 0.42);
   color: #d1fae5;
   font-family: inherit;
   font-size: 0.78rem;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
@@ -684,11 +686,10 @@ html, body {
 
 .wx-day-row {
   cursor: pointer;
-  padding: 3px 6px;
-  margin: 0 -6px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
+  padding: 2px 5px;
+  margin: 0;
+  border-radius: 7px;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .wx-day-row:hover {
@@ -697,7 +698,7 @@ html, body {
 
 .wx-day-row.is-selected {
   background: rgba(56, 189, 248, 0.11);
-  border-color: rgba(56, 189, 248, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
 }
 
 .wx-day-row.is-selected .wx-day-name {
@@ -1271,8 +1272,8 @@ html, body {
 }
 
 .weather-card.expanded {
-  padding: 10px 13px 10px;
-  gap: 6px;
+  padding: 8px 11px 8px;
+  gap: 4px;
 }
 
 .wx-body {
@@ -1281,12 +1282,17 @@ html, body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   overflow: hidden;
 }
 
 .weather-card.expanded .wx-body {
-  gap: 5px;
+  gap: 3px;
+}
+
+.weather-card.expanded .wx-loc-bar {
+  min-height: 26px;
+  padding: 3px 8px;
 }
 
 .wx-search-wrap {
@@ -1671,15 +1677,16 @@ html, body {
 .wx-daily {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 4px;
 }
 
 .wx-daily-expanded {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   justify-content: space-between;
-  gap: 4px;
+  gap: 1px;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
@@ -1694,7 +1701,7 @@ html, body {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
-  padding-bottom: 4px;
+  padding: 0 4px 3px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -1709,16 +1716,24 @@ html, body {
 
 .wx-day-row {
   display: grid;
-  grid-template-columns: 48px 20px 30px 28px 1fr 28px 30px 34px;
+  grid-template-columns: 46px 20px 36px 28px 1fr 28px 30px 34px;
   align-items: center;
   gap: 5px;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
 
 .weather-card.expanded .wx-day-row {
   grid-template-columns: 46px 20px 36px 28px 1fr 28px 30px 34px;
-  font-size: 0.76rem;
-  line-height: 1.15;
+  font-size: 0.72rem;
+  line-height: 1.05;
+  padding: 1px 4px;
+  margin: 0;
+  border-radius: 6px;
+}
+
+.weather-card.expanded .wx-day-ico svg {
+  width: 14px;
+  height: 14px;
 }
 
 .wx-day-name {
@@ -1771,11 +1786,15 @@ html, body {
 }
 
 .wx-ah-mid {
-  color: var(--text-dim);
+  color: var(--amber);
 }
 
 .wx-ah-muggy {
-  color: var(--amber);
+  color: var(--red);
+}
+
+.wx-ah-unknown {
+  color: var(--text-dim);
 }
 
 .wx-day-wind {

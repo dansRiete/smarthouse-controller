@@ -1436,9 +1436,10 @@
   }
 
   function wxAhClass(ahGm3) {
-    if (ahGm3 == null || !Number.isFinite(ahGm3)) return 'wx-ah-mid';
-    if (ahGm3 < 14) return 'wx-ah-dry';
-    if (ahGm3 >= 17) return 'wx-ah-muggy';
+    if (ahGm3 == null || !Number.isFinite(ahGm3)) return 'wx-ah-unknown';
+    const rounded = Math.round(ahGm3);
+    if (rounded < 11) return 'wx-ah-dry';
+    if (rounded > 15) return 'wx-ah-muggy';
     return 'wx-ah-mid';
   }
 

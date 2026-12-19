@@ -179,7 +179,7 @@ function buildSampleWeather() {
       maxC: 25 + (i % 3),
       rainProb: (i * 15) % 80,
       precipMm: i === 2 ? 5.4 : (i % 3 === 0 ? 0.0 : 1.2),
-      ahGm3: 12 + (i % 8),
+      ahGm3: 10 + (i % 8),
       windMph: 8 + (i % 10),
       windDirDeg: (i * 30) % 360,
       uvMax: 4 + (i % 4),
@@ -384,6 +384,8 @@ test('HTML and JS DOM IDs stay in sync for both panel and web', () => {
     ['web', WEB_HTML_PATH, WEB_JS_PATH]
   ]) {
     const html = readText(htmlPath);
+    const cssPath = path.join(path.dirname(htmlPath), 'style.css');
+    const css = readText(cssPath);
     const js = readText(jsPath);
     const htmlIds = extractHtmlIds(html);
     const queriedIds = extractQueriedIds(js);
@@ -391,6 +393,10 @@ test('HTML and JS DOM IDs stay in sync for both panel and web', () => {
     assert.deepEqual(missing, [], `${name}: app.js references missing HTML IDs: ${missing.join(', ')}`);
     assert.match(html, /href="style\.css\?v=\d+"/, `${name}: style.css should have cache-busting ?v=`);
     assert.match(html, /src="app\.js\?v=\d+"/, `${name}: app.js should have cache-busting ?v=`);
+    assert.match(html, /OUTSIDE MATCHES TARGET · OPEN WINDOWS/, `${name}: fresh-air banner should use uppercase with middle dot`);
+    assert.ok(!html.includes('Outside matches target — open windows'), `${name}: fresh-air banner must not use em-dash`);
+    assert.ok(!/\.wx-day-row\s*\{[^}]*margin:\s*0\s+-/s.test(css), `${name}: .wx-day-row must not use negative horizontal margin`);
+    assert.match(css, /\.wx-daily-expanded\s*\{[^}]*overflow-x:\s*hidden/s, `${name}: .wx-daily-expanded should hide horizontal overflow`);
     assert.ok(!htmlIds.has('chartsBackBtn'), `${name}: chartsBackBtn should stay removed`);
     assert.ok(!htmlIds.has('lightsBadge'), `${name}: lightsBadge should stay removed`);
   }
@@ -625,6 +631,9 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     assert.equal(weatherCard.classList.contains('hidden'), false);
     assert.match(weatherBody.innerHTML, /5\.4mm/, 'Daily list should show precipitation amount in mm');
     assert.match(weatherBody.innerHTML, /15%/, 'Hourly strip should keep rain probability %');
+    assert.match(weatherBody.innerHTML, /wx-ah-dry">10g</, 'AH < 11 should use green wx-ah-dry');
+    assert.match(weatherBody.innerHTML, /wx-ah-mid">11g</, 'AH 11..15 should use amber wx-ah-mid');
+    assert.match(weatherBody.innerHTML, /wx-ah-muggy">16g</, 'AH > 15 should use red wx-ah-muggy');
 
     // Click Day 20 (idx 2) -> switches top hero to Day 20 detail + ← Today button
     const day2Target = new FakeElement('div', '', 'wx-day-row', { 'data-wx-day': '2' });
