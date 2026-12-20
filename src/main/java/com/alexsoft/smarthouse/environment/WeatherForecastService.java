@@ -54,6 +54,14 @@ public class WeatherForecastService {
     private final String homeLocationName;
 
     private final AtomicReference<WeatherForecastSnapshot> cache = new AtomicReference<>();
+    private final AtomicReference<List<ChartPoint>> homeHourlyChartCache = new AtomicReference<>(List.of());
+    private final Map<String, CachedChart> remoteChartCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(MAX_REMOTE_FORECAST_CACHE, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CachedChart> eldest) {
+                    return size() > MAX_REMOTE_FORECAST_CACHE;
+                }
+            });
     private final Map<String, CachedForecast> remoteForecastCache = Collections.synchronizedMap(
             new LinkedHashMap<>(MAX_REMOTE_FORECAST_CACHE, 0.75f, true) {
                 @Override
@@ -129,6 +137,104 @@ public class WeatherForecastService {
 
     public Optional<WeatherForecastSnapshot> getLatestForecast() {
         return Optional.ofNullable(cache.get());
+    }
+
+    public String getHomeLocationName() {
+        return homeLocationName;
+    }
+
+    public String getHomeTimezoneId() {
+        return timezoneId;
+    }
+
+    public String formatClockTime(LocalDateTime utc, String zoneIdStr) {
+        ZoneId zone;
+        try {
+            zone = (zoneIdStr != null && !zoneIdStr.isBlank()) ? ZoneId.of(zoneIdStr) : ZoneId.of(timezoneId);
+        } catch (Exception e) {
+            zone = ZoneId.of(timezoneId);
+        }
+        return formatLocalClockTime(utc, zone);
+    }
+
+    public List<ChartPoint> getHomeFutureChart(int forecastDays, LocalDateTime nowUtc) {
+        List<ChartPoint> all = homeHourlyChartCache.get();
+        if (all == null || all.isEmpty()) {
+            refreshForecast();
+            all = homeHourlyChartCache.get();
+        }
+        if (all == null || all.isEmpty() || nowUtc == null) {
+            return List.of();
+        }
+        long nowMs = nowUtc.atZone(ZoneId.of("UTC")).toInstant().toEpochMilli();
+        long endMs = nowMs + Math.max(1, Math.min(16, forecastDays)) * 86_400_000L;
+        List<ChartPoint> out = new ArrayList<>();
+        for (ChartPoint pt : all) {
+            if (pt.epochMs() >= nowMs && pt.epochMs() <= endMs) {
+                out.add(pt);
+            }
+        }
+        return out;
+    }
+
+    public Optional<LocationChartSeries> getRemoteChartSeries(
+            double lat,
+            double lon,
+            String timezone,
+            String locationName,
+            Duration pastDuration,
+            int forecastDays,
+            LocalDateTime nowUtc) {
+        if (!Double.isFinite(lat) || !Double.isFinite(lon) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0 || nowUtc == null) {
+            return Optional.empty();
+        }
+        String cleanName = (locationName != null && !locationName.isBlank())
+                ? locationName.trim().substring(0, Math.min(80, locationName.trim().length()))
+                : String.format(Locale.US, "%.2f, %.2f", lat, lon);
+        long pastHours = Math.max(1L, pastDuration != null ? pastDuration.toHours() : 48L);
+        int pastDays = (int) Math.min(31L, Math.max(1L, (pastHours + 23L) / 24L));
+        int clampedForecast = Math.max(1, Math.min(16, forecastDays));
+        String cacheKey = String.format(Locale.US, "%.2f,%.2f:%d", lat, lon, pastDays);
+
+        CachedChart cached = remoteChartCache.get(cacheKey);
+        if (cached == null || !cached.fetchedAtUtc().isAfter(nowUtc.minusMinutes(REMOTE_FORECAST_TTL_MINUTES))) {
+            String tzParam = resolveTimezoneParam(timezone);
+            try {
+                URI uri = buildChartUri(lat, lon, tzParam, pastDays);
+                String json = restTemplate.getForObject(uri, String.class);
+                if (json != null && !json.isBlank()) {
+                    ZoneId resolvedZone = resolveZoneFromResponseOrParam(json, tzParam);
+                    List<ChartPoint> points = parseHourlyChartPoints(json, resolvedZone);
+                    cached = new CachedChart(nowUtc, resolvedZone, points);
+                    remoteChartCache.put(cacheKey, cached);
+                }
+            } catch (Exception e) {
+                LOGGER.warn("Failed to fetch Open-Meteo chart series for {} ({}, {}, pastDays={}): {}",
+                        cleanName, lat, lon, pastDays, e.getMessage());
+            }
+        }
+        if (cached == null) {
+            return Optional.empty();
+        }
+        long nowMs = nowUtc.atZone(ZoneId.of("UTC")).toInstant().toEpochMilli();
+        long startMs = nowMs - (pastDuration != null ? pastDuration.toMillis() : 48L * 3_600_000L);
+        long endMs = nowMs + clampedForecast * 86_400_000L;
+        List<ChartPoint> past = new ArrayList<>();
+        List<ChartPoint> future = new ArrayList<>();
+        for (ChartPoint pt : cached.points()) {
+            if (pt.epochMs() >= startMs && pt.epochMs() <= nowMs) {
+                past.add(pt);
+            } else if (pt.epochMs() > nowMs && pt.epochMs() <= endMs) {
+                future.add(pt);
+            }
+        }
+        return Optional.of(new LocationChartSeries(
+                cleanName,
+                cached.zone().getId(),
+                formatLocalClockTime(nowUtc, cached.zone()),
+                past,
+                future
+        ));
     }
 
     public List<LocationSearchResult> searchLocations(String rawQuery) {
@@ -210,9 +316,11 @@ public class WeatherForecastService {
             if (json == null || json.isBlank()) {
                 return;
             }
-            WeatherForecastSnapshot parsed = parseOpenMeteoResponse(json, getUtc(), ZoneId.of(timezoneId), homeLocationName);
+            ZoneId homeZone = ZoneId.of(timezoneId);
+            WeatherForecastSnapshot parsed = parseOpenMeteoResponse(json, getUtc(), homeZone, homeLocationName);
             if (parsed != null) {
                 cache.set(parsed);
+                homeHourlyChartCache.set(parseHourlyChartPoints(json, homeZone));
             }
         } catch (Exception e) {
             LOGGER.warn("Failed to refresh Open-Meteo forecast: {}", e.getMessage());
@@ -237,6 +345,49 @@ public class WeatherForecastService {
                 .build()
                 .encode()
                 .toUri();
+    }
+
+    URI buildChartUri(double lat, double lon, String tzParam, int pastDays) {
+        UriComponentsBuilder b = UriComponentsBuilder.fromUriString(apiBaseUrl)
+                .queryParam("latitude", String.format(Locale.US, "%.4f", lat))
+                .queryParam("longitude", String.format(Locale.US, "%.4f", lon))
+                .queryParam("hourly", "temperature_2m,relative_humidity_2m")
+                .queryParam("temperature_unit", "celsius")
+                .queryParam("timezone", tzParam)
+                .queryParam("forecast_days", 16);
+        if (pastDays > 0) {
+            b.queryParam("past_days", Math.min(92, pastDays));
+        }
+        return b.build().encode().toUri();
+    }
+
+    List<ChartPoint> parseHourlyChartPoints(String json, ZoneId zone) throws Exception {
+        JsonNode root = objectMapper.readTree(json);
+        JsonNode hourly = root.path("hourly");
+        JsonNode times = hourly.path("time");
+        JsonNode temps = hourly.path("temperature_2m");
+        JsonNode rhs = hourly.path("relative_humidity_2m");
+        if (!times.isArray() || !temps.isArray()) {
+            return List.of();
+        }
+        ZoneId z = zone != null ? zone : ZoneId.of("UTC");
+        int count = Math.min(times.size(), temps.size());
+        List<ChartPoint> out = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            String ts = times.get(i).asText(null);
+            Double tempC = nullableDouble(temps.get(i));
+            Double rh = (rhs.isArray() && i < rhs.size()) ? nullableDouble(rhs.get(i)) : null;
+            if (ts == null || tempC == null) {
+                continue;
+            }
+            try {
+                long epochMs = LocalDateTime.parse(ts).atZone(z).toInstant().toEpochMilli();
+                Double ah = calculateAhGm3(tempC, rh);
+                out.add(new ChartPoint(epochMs, tempC, ah));
+            } catch (Exception ignored) {
+            }
+        }
+        return out;
     }
 
     URI buildGeocodingUri(String query) {
@@ -658,7 +809,22 @@ public class WeatherForecastService {
     private record CachedForecast(LocalDateTime fetchedAtUtc, ZoneId zone, WeatherForecastSnapshot snapshot) {
     }
 
+    private record CachedChart(LocalDateTime fetchedAtUtc, ZoneId zone, List<ChartPoint> points) {
+    }
+
     private record CachedGeoResults(LocalDateTime fetchedAtUtc, List<LocationSearchResult> results) {
+    }
+
+    public record ChartPoint(long epochMs, Double tempC, Double ahGm3) {
+    }
+
+    public record LocationChartSeries(
+            String locationName,
+            String timezone,
+            String nowLabel,
+            List<ChartPoint> past,
+            List<ChartPoint> future
+    ) {
     }
 
     public record LocationSearchResult(

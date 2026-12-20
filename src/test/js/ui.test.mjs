@@ -270,6 +270,28 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
       const base = buildSampleState(currentLightsLit);
       return { ok: true, json: async () => (stateOverride ? stateOverride(base) : base) };
     }
+    if (pathOnly.endsWith('weather/chart')) {
+      const isRemote = url.includes('lat=');
+      const is16 = url.includes('forecastDays=16');
+      const nowMs = Date.parse('2026-12-19T23:00:00Z');
+      return {
+        ok: true,
+        json: async () => ({
+          locationName: isRemote ? 'Bolzano, IT' : 'Hollywood, FL',
+          timezone: isRemote ? 'Europe/Rome' : 'America/New_York',
+          nowEpochMs: nowMs,
+          nowLabel: isRemote ? '3:25 PM' : '6:00 PM',
+          startEpochMs: nowMs - 48 * 3600000,
+          endEpochMs: nowMs + (is16 ? 16 : 5) * 86400000,
+          pastSource: isRemote ? 'historical' : 'recorded',
+          forecastDays: is16 ? 16 : 5,
+          pastTemp: [{ t: nowMs - 3600000, v: isRemote ? 2.5 : 21.0 }],
+          pastAh: [{ t: nowMs - 3600000, v: isRemote ? 4.8 : 11.2 }],
+          futureTemp: [{ t: nowMs + 3600000, v: isRemote ? 4.0 : 23.0 }],
+          futureAh: [{ t: nowMs + 3600000, v: isRemote ? 5.2 : 12.1 }]
+        })
+      };
+    }
     if (pathOnly.endsWith('weather/search')) {
       return {
         ok: true,
@@ -504,24 +526,27 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     assert.match(weatherBody.innerHTML, /wx-wind-arrow/);
     assert.match(weatherBody.innerHTML, /wx-day-ah/);
 
+    // Weather page shows ONLY the Out tab (Temp, Humidity, CO2 hidden)
+    for (const btn of app.chartModeBtns) {
+      const m = btn.getAttribute('data-chart-mode');
+      assert.equal(btn.classList.contains('hidden'), m !== 'out', `${name}: only Out tab should be visible on weather page (got ${m})`);
+    }
+    assert.ok(app.fetchCalls.some(c => c.url.includes('weather/chart?') && c.url.includes('forecastDays=5')), 'Initial weather page should fetch 5-day outdoor chart');
+
     // Verify all 8 range options are in dropdown
     for (const r of ['1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']) {
       assert.match(chartRangeMenu.innerHTML, new RegExp(`data-chart-range="${r}"`), `Missing range ${r}`);
     }
 
-    // Expand weather to 16 days -> hides hero/hourly, no EXTENDED OUTLOOK label
+    // Expand weather to 16 days -> hides hero/hourly, switches outdoor chart to 16d
     const toggleTarget = new FakeElement('button', '', 'wx-expand-btn', { 'data-wx-toggle': '1' });
     weatherCard.dispatch('click', { target: toggleTarget });
+    await app.flushMicrotasks();
     assert.equal(weatherCard.classList.contains('expanded'), true);
     assert.ok(!weatherBody.innerHTML.includes('wx-hero'), 'Expanded view must hide hero');
     assert.ok(!weatherBody.innerHTML.includes('EXTENDED OUTLOOK'), 'Expanded view must not show EXTENDED OUTLOOK');
     assert.equal((weatherBody.innerHTML.match(/class="wx-day-row"/g) || []).length, 16, 'Expanded view must show all 16 days');
-
-    // Switch chart to CO2 -> Weather sidebar stays visible on the left!
-    const co2Btn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'co2');
-    co2Btn.dispatch('click');
-    assert.equal(chartsView.classList.contains('out-split'), true, 'Weather sidebar must remain visible on CO2 switch');
-    assert.equal(weatherCard.classList.contains('hidden'), false, 'Weather card must not disappear on CO2 switch');
+    assert.ok(app.fetchCalls.some(c => c.url.includes('weather/chart?') && c.url.includes('forecastDays=16')), 'Expanded 16-day view should fetch 16-day outdoor chart');
   });
 
   test(`${name}: weather location search autocompletes, loads remote city, and resets to Home`, async () => {
@@ -556,13 +581,17 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     assert.equal(locTime.textContent, '3:25 PM', 'Remote city local time should render');
     assert.match(weatherBody.innerHTML, /Light Snow/);
     assert.ok(app.fetchCalls.some(c => c.url.includes('weather?lat=46.4983')), 'Should fetch remote coordinates');
+    assert.ok(app.fetchCalls.some(c => c.url.includes('weather/chart?') && c.url.includes('lat=46.4983')), 'Should fetch remote historical+forecast outdoor chart');
     assert.ok(app.fetchCalls.some(c => c.url.includes('audit') && c.body?.action === 'weather.location'), 'Should audit city selection');
 
+    const chartCallsBeforeHome = app.fetchCalls.filter(c => c.url.includes('weather/chart?')).length;
     homeBtn.dispatch('click');
     await app.flushMicrotasks();
 
     assert.equal(locBar.classList.contains('remote'), false, 'Home reset should clear remote styling');
     assert.equal(homeBtn.classList.contains('hidden'), true, 'Home reset should hide Home button');
+    const latestChartCall = app.fetchCalls.filter(c => c.url.includes('weather/chart?')).slice(chartCallsBeforeHome)[0];
+    assert.ok(latestChartCall && !latestChartCall.url.includes('lat='), 'Home reset should re-fetch Home outdoor chart without lat/lon');
     assert.match(weatherBody.innerHTML, /Partly Cloudy/);
     assert.ok(app.fetchCalls.some(c => c.url.includes('audit') && c.body?.action === 'weather.home'), 'Should audit Home reset');
   });

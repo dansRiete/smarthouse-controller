@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -91,6 +92,176 @@ public class PanelController {
             return ResponseEntity.ok(List.of());
         }
         return ResponseEntity.ok(weatherForecastService.searchLocations(q));
+    }
+
+    @GetMapping("/weather/chart")
+    public ResponseEntity<OutdoorChartResponse> getWeatherChart(
+            @RequestParam(name = "range", defaultValue = "2d") String range,
+            @RequestParam(name = "forecastDays", defaultValue = "5") int forecastDays,
+            @RequestParam(name = "lat", required = false) Double lat,
+            @RequestParam(name = "lon", required = false) Double lon,
+            @RequestParam(name = "tz", required = false) String tz,
+            @RequestParam(name = "name", required = false) String name) {
+        return ResponseEntity.ok(buildWeatherChart(range, forecastDays, lat, lon, tz, name, getUtc()));
+    }
+
+    OutdoorChartResponse buildWeatherChart(
+            String range,
+            int forecastDays,
+            Double lat,
+            Double lon,
+            String tz,
+            String name,
+            LocalDateTime utc) {
+        int clampedForecast = forecastDays >= 16 ? 16 : 5;
+        RangeSpec spec = parseChartRange(range);
+        long nowMs = utc.toInstant(ZoneOffset.UTC).toEpochMilli();
+        long startMs = nowMs - spec.duration().toMillis();
+        long endMs = nowMs + clampedForecast * 86_400_000L;
+
+        if (lat != null && lon != null) {
+            if (weatherForecastService == null) {
+                return new OutdoorChartResponse(
+                        name != null ? name : "",
+                        tz != null ? tz : "UTC",
+                        nowMs,
+                        null,
+                        startMs,
+                        endMs,
+                        "historical",
+                        clampedForecast,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of()
+                );
+            }
+            Optional<WeatherForecastService.LocationChartSeries> remoteOpt = weatherForecastService.getRemoteChartSeries(
+                    lat, lon, tz, name, spec.duration(), clampedForecast, utc);
+            if (remoteOpt.isEmpty()) {
+                return new OutdoorChartResponse(
+                        name != null ? name : "",
+                        tz != null ? tz : "UTC",
+                        nowMs,
+                        null,
+                        startMs,
+                        endMs,
+                        "historical",
+                        clampedForecast,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of()
+                );
+            }
+            WeatherForecastService.LocationChartSeries s = remoteOpt.get();
+            return new OutdoorChartResponse(
+                    s.locationName(),
+                    s.timezone(),
+                    nowMs,
+                    s.nowLabel(),
+                    startMs,
+                    endMs,
+                    "historical",
+                    clampedForecast,
+                    toTempPoints(s.past()),
+                    toAhPoints(s.past()),
+                    toTempPoints(s.future()),
+                    toAhPoints(s.future())
+            );
+        }
+
+        LocalDateTime afterUtc = utc.minus(spec.duration());
+        List<IndicationServiceV3.TimeSeriesPoint> recordedTemp = indicationServiceV3 != null
+                ? indicationServiceV3.findBucketedSeries("OUTDOOR", "temp", afterUtc, utc, spec.bucketSeconds())
+                : List.of();
+        if (recordedTemp.isEmpty() && indicationServiceV3 != null) {
+            recordedTemp = indicationServiceV3.findBucketedSeries(FLL_LOCATION, "temp", afterUtc, utc, spec.bucketSeconds());
+        }
+        List<IndicationServiceV3.TimeSeriesPoint> recordedAh = indicationServiceV3 != null
+                ? indicationServiceV3.findBucketedSeries(FLL_LOCATION, "ah", afterUtc, utc, spec.bucketSeconds())
+                : List.of();
+        if (recordedAh.isEmpty() && indicationServiceV3 != null) {
+            recordedAh = indicationServiceV3.findBucketedSeries("OUTDOOR", "ah", afterUtc, utc, spec.bucketSeconds());
+        }
+
+        List<WeatherForecastService.ChartPoint> homeFuture = weatherForecastService != null
+                ? weatherForecastService.getHomeFutureChart(clampedForecast, utc)
+                : List.of();
+        String homeName = weatherForecastService != null ? weatherForecastService.getHomeLocationName() : "Home";
+        String homeTz = weatherForecastService != null ? weatherForecastService.getHomeTimezoneId() : "America/New_York";
+        String nowLabel = weatherForecastService != null ? weatherForecastService.formatClockTime(utc, homeTz) : null;
+
+        return new OutdoorChartResponse(
+                homeName,
+                homeTz,
+                nowMs,
+                nowLabel,
+                startMs,
+                endMs,
+                "recorded",
+                clampedForecast,
+                toChartPoints(recordedTemp),
+                toChartPoints(recordedAh),
+                toTempPoints(homeFuture),
+                toAhPoints(homeFuture)
+        );
+    }
+
+    private record RangeSpec(Duration duration, long bucketSeconds) {
+    }
+
+    private static RangeSpec parseChartRange(String raw) {
+        if (raw == null) {
+            return new RangeSpec(Duration.ofDays(2), 900L);
+        }
+        return switch (raw.trim().toLowerCase()) {
+            case "1h" -> new RangeSpec(Duration.ofHours(1), 300L);
+            case "6h" -> new RangeSpec(Duration.ofHours(6), 300L);
+            case "12h" -> new RangeSpec(Duration.ofHours(12), 900L);
+            case "24h" -> new RangeSpec(Duration.ofHours(24), 900L);
+            case "7d" -> new RangeSpec(Duration.ofDays(7), 3600L);
+            case "14d" -> new RangeSpec(Duration.ofDays(14), 10800L);
+            case "30d" -> new RangeSpec(Duration.ofDays(30), 10800L);
+            default -> new RangeSpec(Duration.ofDays(2), 900L);
+        };
+    }
+
+    private static List<ChartPointView> toChartPoints(List<IndicationServiceV3.TimeSeriesPoint> pts) {
+        if (pts == null || pts.isEmpty()) {
+            return List.of();
+        }
+        List<ChartPointView> out = new ArrayList<>(pts.size());
+        for (IndicationServiceV3.TimeSeriesPoint p : pts) {
+            out.add(new ChartPointView(p.epochMs(), p.value()));
+        }
+        return out;
+    }
+
+    private static List<ChartPointView> toTempPoints(List<WeatherForecastService.ChartPoint> pts) {
+        if (pts == null || pts.isEmpty()) {
+            return List.of();
+        }
+        List<ChartPointView> out = new ArrayList<>(pts.size());
+        for (WeatherForecastService.ChartPoint p : pts) {
+            if (p.tempC() != null) {
+                out.add(new ChartPointView(p.epochMs(), p.tempC()));
+            }
+        }
+        return out;
+    }
+
+    private static List<ChartPointView> toAhPoints(List<WeatherForecastService.ChartPoint> pts) {
+        if (pts == null || pts.isEmpty()) {
+            return List.of();
+        }
+        List<ChartPointView> out = new ArrayList<>(pts.size());
+        for (WeatherForecastService.ChartPoint p : pts) {
+            if (p.ahGm3() != null) {
+                out.add(new ChartPointView(p.epochMs(), p.ahGm3()));
+            }
+        }
+        return out;
     }
 
     @GetMapping("/lights")
@@ -500,6 +671,25 @@ public class PanelController {
             Integer todayRainProb,
             Integer todayWeatherCode,
             String todayIcon
+    ) {
+    }
+
+    public record ChartPointView(long t, double v) {
+    }
+
+    public record OutdoorChartResponse(
+            String locationName,
+            String timezone,
+            long nowEpochMs,
+            String nowLabel,
+            long startEpochMs,
+            long endEpochMs,
+            String pastSource,
+            int forecastDays,
+            List<ChartPointView> pastTemp,
+            List<ChartPointView> pastAh,
+            List<ChartPointView> futureTemp,
+            List<ChartPointView> futureAh
     ) {
     }
 

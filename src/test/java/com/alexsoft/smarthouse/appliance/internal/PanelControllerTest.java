@@ -384,4 +384,50 @@ class PanelControllerTest {
     assertThat(ignored.getStatusCode().value(), is(204));
     verify(panelAuditService, never()).recordUiAction(eq("  "), any(), any(), any(), any());
   }
+
+  @Test
+  void buildWeatherChart_usesRecordedDbForHomeAndOpenMeteoHistoryForRemoteWithoutTouchingDb() {
+    long nowMs = NOW.toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+    when(indicationServiceV3.findBucketedSeries(eq("OUTDOOR"), eq("temp"), any(), eq(NOW), eq(900L)))
+        .thenReturn(List.of(new IndicationServiceV3.TimeSeriesPoint(nowMs - 3600_000L, 21.5)));
+    when(indicationServiceV3.findBucketedSeries(eq("FORT-LAUDERDALE"), eq("ah"), any(), eq(NOW), eq(900L)))
+        .thenReturn(List.of(new IndicationServiceV3.TimeSeriesPoint(nowMs - 3600_000L, 11.2)));
+    when(weatherForecastService.getHomeFutureChart(5, NOW))
+        .thenReturn(List.of(new WeatherForecastService.ChartPoint(nowMs + 3600_000L, 23.0, 12.5)));
+    when(weatherForecastService.getHomeLocationName()).thenReturn("Hollywood, FL");
+    when(weatherForecastService.getHomeTimezoneId()).thenReturn("America/New_York");
+    when(weatherForecastService.formatClockTime(NOW, "America/New_York")).thenReturn("7:00 AM");
+
+    PanelController.OutdoorChartResponse home = panelController.buildWeatherChart("2d", 5, null, null, null, null, NOW);
+    assertThat(home.pastSource(), is("recorded"));
+    assertThat(home.locationName(), is("Hollywood, FL"));
+    assertThat(home.nowLabel(), is("7:00 AM"));
+    assertThat(home.forecastDays(), is(5));
+    assertThat(home.pastTemp(), hasSize(1));
+    assertThat(home.pastAh(), hasSize(1));
+    assertThat(home.futureTemp(), hasSize(1));
+    assertThat(home.futureAh(), hasSize(1));
+
+    // Remote location must use Open-Meteo historical series and NEVER query Hollywood's DB
+    org.mockito.Mockito.reset(indicationServiceV3);
+    when(weatherForecastService.getRemoteChartSeries(
+        eq(46.4983), eq(11.3548), eq("Europe/Rome"), eq("Bolzano, IT"), eq(java.time.Duration.ofDays(7)), eq(16), eq(NOW)))
+        .thenReturn(Optional.of(new WeatherForecastService.LocationChartSeries(
+            "Bolzano, IT",
+            "Europe/Rome",
+            "1:00 PM",
+            List.of(new WeatherForecastService.ChartPoint(nowMs - 7200_000L, 4.0, 5.1)),
+            List.of(new WeatherForecastService.ChartPoint(nowMs + 7200_000L, 7.5, 5.8))
+        )));
+
+    PanelController.OutdoorChartResponse remote = panelController.buildWeatherChart(
+        "7d", 16, 46.4983, 11.3548, "Europe/Rome", "Bolzano, IT", NOW);
+    assertThat(remote.pastSource(), is("historical"));
+    assertThat(remote.locationName(), is("Bolzano, IT"));
+    assertThat(remote.nowLabel(), is("1:00 PM"));
+    assertThat(remote.forecastDays(), is(16));
+    assertThat(remote.pastTemp(), hasSize(1));
+    assertThat(remote.futureTemp(), hasSize(1));
+    verify(indicationServiceV3, never()).findBucketedSeries(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyLong());
+  }
 }

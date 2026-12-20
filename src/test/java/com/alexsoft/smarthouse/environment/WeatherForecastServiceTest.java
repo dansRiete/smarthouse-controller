@@ -201,4 +201,42 @@ class WeatherForecastServiceTest {
         assertThat(cached.isPresent(), is(true));
         verify(restTemplate, times(1)).getForObject(any(URI.class), eq(String.class));
     }
+
+    @Test
+    void getRemoteChartSeries_requestsPastDaysAndSplitsPastAndFutureWithComputedAh() {
+        String chartJson = """
+                {
+                  "timezone": "Europe/Rome",
+                  "hourly": {
+                    "time": [
+                      "2026-12-18T12:00",
+                      "2026-12-19T12:00",
+                      "2026-12-20T12:00",
+                      "2026-12-21T12:00"
+                    ],
+                    "temperature_2m": [4.0, 6.0, 8.0, 10.0],
+                    "relative_humidity_2m": [80, 70, 60, 50]
+                  }
+                }
+                """;
+        when(restTemplate.getForObject(any(URI.class), eq(String.class))).thenReturn(chartJson);
+
+        WeatherForecastService service = new WeatherForecastService(
+                restTemplate, new ObjectMapper(), 26.0112, -80.1495, "America/New_York", "https://api.open-meteo.com/v1/forecast");
+
+        URI uri = service.buildChartUri(46.4983, 11.3548, "Europe/Rome", 7);
+        assertThat(uri.toString().contains("past_days=7"), is(true));
+        assertThat(uri.toString().contains("forecast_days=16"), is(true));
+
+        LocalDateTime nowUtc = LocalDateTime.of(2026, 12, 19, 18, 0);
+        var res = service.getRemoteChartSeries(46.4983, 11.3548, "Europe/Rome", "Bolzano, IT", java.time.Duration.ofDays(2), 5, nowUtc);
+        assertThat(res.isPresent(), is(true));
+        assertThat(res.get().locationName(), is("Bolzano, IT"));
+        assertThat(res.get().timezone(), is("Europe/Rome"));
+        assertThat(res.get().nowLabel(), is("7:00 PM"));
+        assertThat(res.get().past(), hasSize(2));
+        assertThat(res.get().future(), hasSize(2));
+        assertThat(res.get().past().get(0).ahGm3(), is(notNullValue()));
+        assertThat(res.get().future().get(0).ahGm3(), is(notNullValue()));
+    }
 }

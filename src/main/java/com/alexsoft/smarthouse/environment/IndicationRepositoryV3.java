@@ -29,4 +29,23 @@ public interface IndicationRepositoryV3 extends JpaRepository<IndicationV3, Inte
 
     @Query("select max(i.utcTime) from IndicationV3 i")
     LocalDateTime findMaxUtcTime();
+
+    @Query(value = """
+            SELECT (floor(extract(epoch FROM (utc_time AT TIME ZONE 'UTC')) / :bucketSeconds) * :bucketSeconds)::bigint AS bucket_sec,
+                   avg(value) AS avg_val
+            FROM main.indication_v3
+            WHERE location_id = :locationId
+              AND measurement_type = :measurementType
+              AND utc_time >= :after
+              AND utc_time <= :before
+              AND value IS NOT NULL
+            GROUP BY bucket_sec
+            ORDER BY bucket_sec ASC
+            """, nativeQuery = true)
+    List<Object[]> findBucketedAverages(
+            @Param("locationId") String locationId,
+            @Param("measurementType") String measurementType,
+            @Param("after") LocalDateTime after,
+            @Param("before") LocalDateTime before,
+            @Param("bucketSeconds") long bucketSeconds);
 }

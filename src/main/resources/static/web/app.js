@@ -95,7 +95,11 @@
     meterRaf: null,
     recChunks: [],
     recStartedAt: 0,
-    recTimerInterval: null
+    recTimerInterval: null,
+    outChartData: null,
+    outChartSeq: 0,
+    outChartHoverX: null,
+    outChartLoading: false
   };
 
   const el = {
@@ -1402,6 +1406,9 @@
     closeWeatherSearchMenu();
     renderWeatherCardContent();
     fetchWeatherForecast(true);
+    if (state.activeTab === 'charts' && state.chartMode === 'out') {
+      fetchOutdoorChart(true);
+    }
     auditUiAction('weather.location', 'WEATHER', {
       name: chosen.displayName,
       lat: Math.round(chosen.lat * 100) / 100,
@@ -1422,6 +1429,9 @@
     if (!silent) {
       renderWeatherCardContent();
       fetchWeatherForecast(false);
+      if (state.activeTab === 'charts' && state.chartMode === 'out') {
+        fetchOutdoorChart(true);
+      }
       if (wasRemote) {
         auditUiAction('weather.home', 'WEATHER');
       }
@@ -1672,8 +1682,11 @@
 
   function syncChartButtons() {
     const currentRange = activeChartRange();
+    const isWeatherPage = state.chartMode === 'out';
     document.querySelectorAll('[data-chart-mode]').forEach(btn => {
-      btn.classList.toggle('active', btn.getAttribute('data-chart-mode') === state.chartMode);
+      const m = btn.getAttribute('data-chart-mode');
+      btn.classList.toggle('active', m === state.chartMode);
+      btn.classList.toggle('hidden', isWeatherPage && m !== 'out');
     });
     if (el.chartRangeBtn) {
       el.chartRangeBtn.textContent = currentRange;
@@ -1686,6 +1699,389 @@
     }
   }
 
+  function formatChartTick(epochMs, tz, spanMs) {
+    try {
+      const opts = spanMs <= 36 * 3600000
+        ? { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz || undefined }
+        : { month: 'short', day: 'numeric', timeZone: tz || undefined };
+      return new Intl.DateTimeFormat('en-US', opts).format(new Date(epochMs));
+    } catch (_) {
+      const d = new Date(epochMs);
+      return `${d.getMonth() + 1}/${d.getDate()}`;
+    }
+  }
+
+  function formatChartTooltipTime(epochMs, tz) {
+    try {
+      return new Intl.DateTimeFormat('en-US', {
+        weekday: 'short', month: 'short', day: 'numeric',
+        hour: 'numeric', minute: '2-digit', hour12: true,
+        timeZone: tz || undefined
+      }).format(new Date(epochMs));
+    } catch (_) {
+      return new Date(epochMs).toLocaleString();
+    }
+  }
+
+  function mountOutdoorChartShell() {
+    const unitLbl = state.useFahrenheit ? '°F' : '°C';
+    el.chartsGrid.innerHTML = `
+      <div class="out-chart-card">
+        <div class="out-chart-hdr">
+          <div class="out-chart-title">Outdoor · Temp &amp; AH</div>
+          <div class="out-chart-legend">
+            <span class="out-leg-item"><i class="out-leg-dot temp"></i><span class="out-leg-temp">Temp (${unitLbl})</span></span>
+            <span class="out-leg-item"><i class="out-leg-dot ah"></i><span>AH (g/m³)</span></span>
+            <span class="out-leg-item"><i class="out-leg-dash"></i><span>Forecast</span></span>
+          </div>
+        </div>
+        <div class="out-chart-stage">
+          <canvas class="out-chart-canvas"></canvas>
+          <div class="out-chart-tooltip hidden"></div>
+          <div class="out-chart-empty">Loading outdoor history &amp; forecast…</div>
+        </div>
+      </div>
+    `;
+    const canvas = el.chartsGrid.querySelector?.('.out-chart-canvas');
+    if (canvas && typeof canvas.addEventListener === 'function') {
+      const onMove = (ev) => {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect || rect.width <= 0) return;
+        const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
+        state.outChartHoverX = clientX - rect.left;
+        drawOutdoorChart();
+      };
+      const onLeave = () => {
+        state.outChartHoverX = null;
+        drawOutdoorChart();
+      };
+      canvas.addEventListener('pointermove', onMove);
+      canvas.addEventListener('pointerleave', onLeave);
+      canvas.addEventListener('touchstart', onMove, { passive: true });
+      canvas.addEventListener('touchmove', onMove, { passive: true });
+      canvas.addEventListener('touchend', onLeave);
+    }
+  }
+
+  async function fetchOutdoorChart(force = false) {
+    if (state.activeTab !== 'charts' || state.chartMode !== 'out') return;
+    const seq = ++state.outChartSeq;
+    const range = activeChartRange();
+    const forecastDays = state.weatherExpanded ? 16 : 5;
+    const loc = state.weatherLocation;
+    const qs = new URLSearchParams({ range, forecastDays: String(forecastDays) });
+    if (loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
+      qs.set('lat', String(loc.lat));
+      qs.set('lon', String(loc.lon));
+      if (loc.timezone) qs.set('tz', loc.timezone);
+      if (loc.displayName) qs.set('name', loc.displayName);
+    }
+    state.outChartLoading = true;
+    const emptyEl = el.chartsGrid.querySelector?.('.out-chart-empty');
+    if (emptyEl && (!state.outChartData || force)) {
+      emptyEl.textContent = 'Loading outdoor history & forecast…';
+      emptyEl.classList.remove('hidden');
+    }
+    try {
+      const resp = await fetch(`../panel/weather/chart?${qs.toString()}`, { cache: 'no-store' });
+      if (seq !== state.outChartSeq) return;
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      state.outChartData = await resp.json();
+      state.outChartLoading = false;
+      drawOutdoorChart();
+    } catch (_) {
+      if (seq !== state.outChartSeq) return;
+      state.outChartLoading = false;
+      if (!state.outChartData && emptyEl) {
+        emptyEl.textContent = 'Unable to load outdoor chart';
+        emptyEl.classList.remove('hidden');
+      }
+    }
+  }
+
+  function findNearestPoint(pts, targetT) {
+    if (!pts || pts.length === 0) return null;
+    let best = pts[0];
+    let bestDiff = Math.abs(pts[0].t - targetT);
+    for (let i = 1; i < pts.length; i++) {
+      const d = Math.abs(pts[i].t - targetT);
+      if (d < bestDiff) {
+        bestDiff = d;
+        best = pts[i];
+      }
+    }
+    return best;
+  }
+
+  function drawOutdoorChart() {
+    if (state.activeTab !== 'charts' || state.chartMode !== 'out') return;
+    const data = state.outChartData;
+    const titleEl = el.chartsGrid.querySelector?.('.out-chart-title');
+    const legTempEl = el.chartsGrid.querySelector?.('.out-leg-temp');
+    const emptyEl = el.chartsGrid.querySelector?.('.out-chart-empty');
+    const tooltipEl = el.chartsGrid.querySelector?.('.out-chart-tooltip');
+    const canvas = el.chartsGrid.querySelector?.('.out-chart-canvas');
+    const stage = el.chartsGrid.querySelector?.('.out-chart-stage');
+    const unitLbl = state.useFahrenheit ? '°F' : '°C';
+    if (legTempEl) legTempEl.textContent = `Temp (${unitLbl})`;
+    if (!data) return;
+    if (titleEl) {
+      const srcTag = data.pastSource === 'recorded' ? 'Recorded' : 'Historical';
+      titleEl.textContent = `${data.locationName || 'Outdoor'} · ${srcTag} + ${data.forecastDays || 5}d`;
+    }
+
+    const pastTemp = data.pastTemp || [];
+    const pastAh = data.pastAh || [];
+    const futureTemp = data.futureTemp || [];
+    const futureAh = data.futureAh || [];
+    const hasAny = pastTemp.length || pastAh.length || futureTemp.length || futureAh.length;
+    if (emptyEl) {
+      if (!hasAny) {
+        emptyEl.textContent = 'No weather data available';
+        emptyEl.classList.remove('hidden');
+      } else {
+        emptyEl.classList.add('hidden');
+      }
+    }
+    if (!canvas || !stage || typeof canvas.getContext !== 'function' || !hasAny) return;
+
+    const rect = stage.getBoundingClientRect();
+    const w = Math.max(200, Math.floor(rect.width || 460));
+    const h = Math.max(180, Math.floor(rect.height || 320));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const padL = 44;
+    const padR = 40;
+    const padT = 26;
+    const padB = 26;
+    const plotW = Math.max(60, w - padL - padR);
+    const plotH = Math.max(60, h - padT - padB);
+
+    const nowMs = data.nowEpochMs || Date.now();
+    const startMs = Math.min(data.startEpochMs || (nowMs - 48 * 3600000), nowMs - 60000);
+    const endMs = Math.max(data.endEpochMs || (nowMs + 5 * 86400000), nowMs + 60000);
+    const pastMs = Math.max(1, nowMs - startMs);
+    const futureMs = Math.max(1, endMs - nowMs);
+    const rawNowFrac = pastMs / (pastMs + futureMs);
+    const nowFrac = Math.max(0.20, Math.min(0.80, rawNowFrac));
+    const nowX = padL + nowFrac * plotW;
+
+    const xForTime = (t) => {
+      if (t <= nowMs) return padL + Math.max(0, Math.min(1, (t - startMs) / pastMs)) * (nowFrac * plotW);
+      return padL + (nowFrac + Math.max(0, Math.min(1, (t - nowMs) / futureMs)) * (1 - nowFrac)) * plotW;
+    };
+    const timeForX = (x) => {
+      const clampedX = Math.max(padL, Math.min(padL + plotW, x));
+      if (clampedX <= nowX) return startMs + ((clampedX - padL) / Math.max(1, nowX - padL)) * pastMs;
+      return nowMs + ((clampedX - nowX) / Math.max(1, padL + plotW - nowX)) * futureMs;
+    };
+
+    const dispTemp = (c) => (state.useFahrenheit ? cToF(c) : c);
+    const allTemps = [...pastTemp, ...futureTemp].map(p => dispTemp(p.v)).filter(Number.isFinite);
+    const allAhs = [...pastAh, ...futureAh].map(p => p.v).filter(Number.isFinite);
+
+    let tMin = allTemps.length ? Math.min(...allTemps) : (state.useFahrenheit ? 50 : 10);
+    let tMax = allTemps.length ? Math.max(...allTemps) : (state.useFahrenheit ? 85 : 30);
+    if (tMax - tMin < 2) { tMin -= 1; tMax += 1; }
+    const tPad = (tMax - tMin) * 0.12;
+    tMin -= tPad; tMax += tPad;
+
+    let aMin = allAhs.length ? Math.min(...allAhs) : 6;
+    let aMax = allAhs.length ? Math.max(...allAhs) : 20;
+    if (aMax - aMin < 2) { aMin = Math.max(0, aMin - 1); aMax += 1; }
+    const aPad = (aMax - aMin) * 0.12;
+    aMin = Math.max(0, aMin - aPad); aMax += aPad;
+
+    const yForTemp = (val) => padT + plotH - ((val - tMin) / Math.max(0.01, tMax - tMin)) * plotH;
+    const yForAh = (val) => padT + plotH - ((val - aMin) / Math.max(0.01, aMax - aMin)) * plotH;
+
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.045)';
+    ctx.fillRect(nowX, padT, padL + plotW - nowX, plotH);
+
+    const ticks = 4;
+    ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+    for (let i = 0; i <= ticks; i++) {
+      const f = i / ticks;
+      const y = padT + plotH - f * plotH;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+
+      const tv = tMin + f * (tMax - tMin);
+      ctx.fillStyle = '#f59e0b';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${Math.round(tv)}°`, padL - 6, y);
+
+      const av = aMin + f * (aMax - aMin);
+      ctx.fillStyle = '#38bdf8';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${av.toFixed(0)}g`, padL + plotW + 6, y);
+    }
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+    ctx.textBaseline = 'top';
+    const xLabelY = padT + plotH + 7;
+    const pastSpanPx = nowX - padL;
+    const pastSteps = pastSpanPx >= 140 ? 2 : 1;
+    for (let i = 0; i < pastSteps; i++) {
+      const frac = i / pastSteps;
+      const t = startMs + frac * pastMs;
+      const x = xForTime(t);
+      ctx.textAlign = i === 0 ? 'left' : 'center';
+      ctx.fillText(formatChartTick(t, data.timezone, pastMs), x, xLabelY);
+    }
+    const futSpanPx = padL + plotW - nowX;
+    const futSteps = futSpanPx >= 260 ? 4 : (futSpanPx >= 160 ? 3 : 2);
+    for (let i = 1; i <= futSteps; i++) {
+      const frac = i / futSteps;
+      const t = nowMs + frac * futureMs;
+      const x = xForTime(t);
+      ctx.textAlign = i === futSteps ? 'right' : 'center';
+      ctx.fillText(formatChartTick(t, data.timezone, futureMs), x, xLabelY);
+    }
+
+    const drawSeries = (pts, yFn, color, dashed, bridgeFromPt) => {
+      if (!pts || pts.length === 0) return;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = dashed ? 1.9 : 2.1;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      if (dashed) ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      let started = false;
+      if (bridgeFromPt && pts.length > 0 && Math.abs(pts[0].t - bridgeFromPt.t) <= 4 * 3600000) {
+        ctx.moveTo(xForTime(bridgeFromPt.t), yFn(bridgeFromPt.v));
+        started = true;
+      }
+      for (let i = 0; i < pts.length; i++) {
+        const px = xForTime(pts[i].t);
+        const py = yFn(pts[i].v);
+        if (!started) {
+          ctx.moveTo(px, py);
+          started = true;
+        } else {
+          ctx.lineTo(px, py);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const mappedPastTemp = pastTemp.map(p => ({ t: p.t, v: dispTemp(p.v) }));
+    const mappedFutTemp = futureTemp.map(p => ({ t: p.t, v: dispTemp(p.v) }));
+    drawSeries(pastAh, yForAh, '#38bdf8', false, null);
+    drawSeries(futureAh, yForAh, '#38bdf8', true, pastAh.length ? pastAh[pastAh.length - 1] : null);
+    drawSeries(mappedPastTemp, yForTemp, '#f59e0b', false, null);
+    drawSeries(mappedFutTemp, yForTemp, '#f59e0b', true, mappedPastTemp.length ? mappedPastTemp[mappedPastTemp.length - 1] : null);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(nowX, padT - 4);
+    ctx.lineTo(nowX, padT + plotH);
+    ctx.stroke();
+    ctx.restore();
+
+    const pillText = data.nowLabel ? `Now · ${data.nowLabel}` : 'Now';
+    ctx.font = '700 10px system-ui, -apple-system, sans-serif';
+    const pillW = ctx.measureText(pillText).width + 12;
+    const pillH = 16;
+    const pillX = Math.max(padL, Math.min(padL + plotW - pillW, nowX - pillW / 2));
+    const pillY = 4;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.48)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(pillX, pillY, pillW, pillH, 8);
+    } else {
+      ctx.rect(pillX, pillY, pillW, pillH);
+    }
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pillText, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+
+    ctx.font = '600 9.5px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+    ctx.textBaseline = 'top';
+    if (nowX - padL >= 72) {
+      ctx.textAlign = 'right';
+      const beforeLbl = data.pastSource === 'recorded' ? 'Recorded' : 'Historical';
+      ctx.fillText(beforeLbl, nowX - 6, padT + 2);
+    }
+    if (padL + plotW - nowX >= 72) {
+      ctx.textAlign = 'left';
+      ctx.fillText(`Forecast +${data.forecastDays || 5}d`, nowX + 6, padT + 2);
+    }
+
+    if (state.outChartHoverX != null && state.outChartHoverX >= padL && state.outChartHoverX <= padL + plotW) {
+      const hoverT = timeForX(state.outChartHoverX);
+      const isFuture = hoverT > nowMs;
+      const tPt = findNearestPoint(isFuture ? mappedFutTemp : mappedPastTemp, hoverT);
+      const aPt = findNearestPoint(isFuture ? futureAh : pastAh, hoverT);
+      const refT = tPt ? tPt.t : (aPt ? aPt.t : hoverT);
+      const cx = xForTime(refT);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.32)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, padT);
+      ctx.lineTo(cx, padT + plotH);
+      ctx.stroke();
+      if (tPt) {
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(xForTime(tPt.t), yForTemp(tPt.v), 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (aPt) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(xForTime(aPt.t), yForAh(aPt.v), 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      if (tooltipEl) {
+        const tag = isFuture ? 'Forecast' : (data.pastSource === 'recorded' ? 'Recorded' : 'Historical');
+        const tStr = tPt ? `${tPt.v.toFixed(1)}${unitLbl}` : '--';
+        const aStr = aPt ? `${aPt.v.toFixed(1)} g/m³` : '--';
+        tooltipEl.innerHTML = `
+          <div class="out-tt-hdr"><span>${escapeHtml(formatChartTooltipTime(refT, data.timezone))}</span><span class="out-tt-tag${isFuture ? ' fut' : ''}">${tag}</span></div>
+          <div class="out-tt-row"><i class="out-leg-dot temp"></i><span>Temp</span><strong>${tStr}</strong></div>
+          <div class="out-tt-row"><i class="out-leg-dot ah"></i><span>AH</span><strong>${aStr}</strong></div>
+        `;
+        tooltipEl.classList.remove('hidden');
+        const placeLeft = cx > padL + plotW * 0.58;
+        tooltipEl.style.left = placeLeft ? `${Math.max(8, cx - 165)}px` : `${Math.min(w - 170, cx + 10)}px`;
+        tooltipEl.style.top = `${padT + 8}px`;
+      }
+    } else if (tooltipEl) {
+      tooltipEl.classList.add('hidden');
+    }
+  }
+
   function renderCharts(forceReload = false) {
     closeRangeMenu();
     syncChartButtons();
@@ -1694,32 +2090,34 @@
       el.weatherCard.classList.add('hidden');
       el.chartsGrid.innerHTML = '';
       el.chartsGrid.classList.remove('single');
+      state.outChartHoverX = null;
       return;
     }
     const isOut = state.chartMode === 'out';
-    if (isOut) {
-      state.showWeatherSidebar = true;
-    }
-    const showWeather = Boolean(state.showWeatherSidebar);
+    state.showWeatherSidebar = isOut;
+    const showWeather = isOut;
     const panelIds = CHART_PANELS[state.chartMode] || [1];
     el.chartsView.classList.toggle('out-split', showWeather);
     el.weatherCard.classList.toggle('hidden', !showWeather);
-    el.chartsGrid.classList.toggle('single', panelIds.length === 1);
-    const range = activeChartRange();
-    const bust = forceReload ? Date.now() : 0;
-    const framesHtml = panelIds.map(pid => `
-      <div class="chart-frame-wrap">
-        <iframe class="chart-frame" src="${escapeHtml(buildGrafanaPanelUrl(pid, range, bust))}" loading="eager" referrerpolicy="no-referrer"></iframe>
-      </div>
-    `).join('');
-    el.chartsGrid.innerHTML = framesHtml;
-    if (showWeather) {
+    el.chartsGrid.classList.toggle('single', isOut || panelIds.length === 1);
+    if (isOut) {
+      state.outChartHoverX = null;
+      mountOutdoorChartShell();
       const bodyEl = el.weatherBody || el.weatherCard;
       if (forceReload || !bodyEl.innerHTML) {
         renderWeatherCardContent();
       }
       fetchWeatherForecast(forceReload);
+      fetchOutdoorChart(forceReload);
     } else {
+      const range = activeChartRange();
+      const bust = forceReload ? Date.now() : 0;
+      const framesHtml = panelIds.map(pid => `
+        <div class="chart-frame-wrap">
+          <iframe class="chart-frame" src="${escapeHtml(buildGrafanaPanelUrl(pid, range, bust))}" loading="eager" referrerpolicy="no-referrer"></iframe>
+        </div>
+      `).join('');
+      el.chartsGrid.innerHTML = framesHtml;
       state.weatherExpanded = false;
       closeWeatherSearchMenu();
     }
@@ -2180,13 +2578,20 @@
     if (e.target.closest('[data-wx-toggle]')) {
       state.weatherExpanded = !state.weatherExpanded;
       renderWeatherCardContent();
+      if (state.activeTab === 'charts' && state.chartMode === 'out') {
+        fetchOutdoorChart(true);
+      }
       auditUiAction(state.weatherExpanded ? 'weather.expand' : 'weather.collapse', 'WEATHER');
       return;
     }
     if (e.target.closest('[data-wx-today]')) {
+      const wasExpanded = state.weatherExpanded;
       state.weatherSelectedDayIdx = 0;
       state.weatherExpanded = false;
       renderWeatherCardContent();
+      if (wasExpanded && state.activeTab === 'charts' && state.chartMode === 'out') {
+        fetchOutdoorChart(true);
+      }
       auditUiAction('weather.day', 'WEATHER', { dayIdx: 0 });
       return;
     }
@@ -2194,9 +2599,13 @@
     if (dayEl) {
       const idx = Number(dayEl.getAttribute('data-wx-day'));
       if (Number.isInteger(idx) && idx >= 0) {
+        const wasExpanded = state.weatherExpanded;
         state.weatherSelectedDayIdx = idx;
         state.weatherExpanded = false;
         renderWeatherCardContent();
+        if (wasExpanded && state.activeTab === 'charts' && state.chartMode === 'out') {
+          fetchOutdoorChart(true);
+        }
         const picked = state.weatherForecast && state.weatherForecast.daily && state.weatherForecast.daily[idx];
         auditUiAction('weather.day', 'WEATHER', { dayIdx: idx, date: picked ? picked.dateIso : null });
       }
@@ -2284,8 +2693,15 @@
     render();
     if (state.activeTab === 'charts' && state.showWeatherSidebar) {
       renderWeatherCardContent();
+      if (state.chartMode === 'out') drawOutdoorChart();
     }
     auditUiAction('unit.toggle', 'UNIT', { unit: state.useFahrenheit ? 'F' : 'C' });
+  });
+
+  window.addEventListener('resize', () => {
+    if (state.activeTab === 'charts' && state.chartMode === 'out') {
+      drawOutdoorChart();
+    }
   });
 
   el.acDownBtn.addEventListener('click', () => adjustAcSetting('-'));

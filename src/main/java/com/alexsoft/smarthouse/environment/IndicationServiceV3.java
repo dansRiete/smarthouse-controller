@@ -22,6 +22,9 @@ public class IndicationServiceV3 {
     public static final double CO2_BREEZE_THRESHOLD_PPM = 600.0;
     private static final String TREND_LOCATION_AVERAGE = "AVERAGE";
 
+    public record TimeSeriesPoint(long epochMs, double value) {
+    }
+
     private record TrendSample(LocalDateTime utcTime, double value) {
     }
 
@@ -68,6 +71,34 @@ public class IndicationServiceV3 {
             missUntilCache.put(key, now.plusSeconds(60));
         }
         return fromDb;
+    }
+
+    public List<TimeSeriesPoint> findBucketedSeries(
+            String locationId,
+            String measurementType,
+            LocalDateTime afterUtc,
+            LocalDateTime beforeUtc,
+            long bucketSeconds) {
+        if (locationId == null || measurementType == null || afterUtc == null || beforeUtc == null || bucketSeconds <= 0) {
+            return List.of();
+        }
+        List<Object[]> rows = indicationRepositoryV3.findBucketedAverages(
+                locationId, measurementType, afterUtc, beforeUtc, bucketSeconds);
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<TimeSeriesPoint> points = new java.util.ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            if (row == null || row.length < 2 || row[0] == null || row[1] == null) {
+                continue;
+            }
+            long bucketSec = ((Number) row[0]).longValue();
+            double avgVal = ((Number) row[1]).doubleValue();
+            if (Double.isFinite(avgVal)) {
+                points.add(new TimeSeriesPoint(bucketSec * 1000L, avgVal));
+            }
+        }
+        return points;
     }
 
     public Optional<LocalDateTime> findLastVentilatedUtc(String locationId, LocalDateTime sinceUtc) {
