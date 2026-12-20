@@ -14,11 +14,18 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Repository;
 import org.springframework.context.annotation.Profile;
 
+import com.alexsoft.smarthouse.environment.IndicationServiceV3;
+import com.influxdb.query.FluxRecord;
+import com.influxdb.query.FluxTable;
 import jakarta.annotation.PostConstruct;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Repository
 @Profile("!local")
@@ -124,6 +131,78 @@ public class InfluxRepository {
         }
 
         return point;
+    }
+
+    /**
+     * Builds the Flux query used by the native indoor charts. Mirrors the Grafana "smarthouse-panel"
+     * panels 1 (temp), 2 (ah) and 3 (co2), including legacy location aliases, but keeps temperature in °C.
+     */
+    String buildIndoorFlux(String metric, long rangeSeconds, long stepSeconds) {
+        String field = switch (metric) {
+            case "ah" -> "ah";
+            case "co2" -> "co2";
+            default -> "temp";
+        };
+        String bucket = influxDbBucket != null ? influxDbBucket : "smarthouse-bucket";
+        StringBuilder flux = new StringBuilder();
+        flux.append("rooms = from(bucket: \"").append(bucket).append("\")\n")
+                .append("  |> range(start: -").append(rangeSeconds).append("s)\n")
+                .append("  |> filter(fn: (r) => r[\"_field\"] == \"").append(field).append("\")\n")
+                .append("  |> filter(fn: (r) => r[\"location_id\"] == \"AVERAGE\" or r[\"location_id\"] == \"1809-JACKSON-ST-AVG\""
+                        + " or r[\"location_id\"] == \"BEDROOM\" or r[\"location_id\"] == \"935-CORKWOOD-B\""
+                        + " or r[\"location_id\"] == \"LIVING-ROOM\")\n")
+                .append("  |> map(fn: (r) => ({ r with location_id: if r.location_id == \"1809-JACKSON-ST-AVG\" then \"AVERAGE\""
+                        + " else if r.location_id == \"935-CORKWOOD-B\" then \"BEDROOM\" else r.location_id }))\n")
+                .append("  |> group(columns: [\"location_id\"])\n")
+                .append("  |> aggregateWindow(every: ").append(stepSeconds).append("s, fn: mean, createEmpty: false)\n")
+                .append("  |> keep(columns: [\"_time\", \"_value\", \"location_id\"])\n");
+        if ("co2".equals(field)) {
+            flux.append("rooms |> yield(name: \"rooms\")\n");
+            return flux.toString();
+        }
+        String thresholdPrefix = "ah".equals(field) ? "DEH" : "AC";
+        flux.append("target = from(bucket: \"").append(bucket).append("\")\n")
+                .append("  |> range(start: -").append(rangeSeconds).append("s)\n")
+                .append("  |> filter(fn: (r) => r[\"_field\"] == \"").append(field).append("\")\n")
+                .append("  |> filter(fn: (r) => r[\"location_id\"] == \"TARGET\" or r[\"location_id\"] == \"")
+                .append(thresholdPrefix).append("-THRESHOLD-ON\" or r[\"location_id\"] == \"")
+                .append(thresholdPrefix).append("-THRESHOLD-OFF\")\n")
+                .append("  |> map(fn: (r) => ({ r with location_id: \"TARGET\" }))\n")
+                .append("  |> group(columns: [\"location_id\"])\n")
+                .append("  |> aggregateWindow(every: ").append(stepSeconds).append("s, fn: last, createEmpty: false)\n")
+                .append("  |> keep(columns: [\"_time\", \"_value\", \"location_id\"])\n")
+                .append("union(tables: [rooms, target]) |> yield(name: \"series\")\n");
+        return flux.toString();
+    }
+
+    public Map<String, List<IndicationServiceV3.TimeSeriesPoint>> queryIndoorSeries(String metric, long rangeSeconds, long stepSeconds) {
+        Map<String, List<IndicationServiceV3.TimeSeriesPoint>> out = new LinkedHashMap<>();
+        if (influxDBClient == null) {
+            return out;
+        }
+        try {
+            List<FluxTable> tables = influxDBClient.getQueryApi().query(buildIndoorFlux(metric, rangeSeconds, stepSeconds), influxDbOrg);
+            for (FluxTable table : tables) {
+                for (FluxRecord record : table.getRecords()) {
+                    Object loc = record.getValueByKey("location_id");
+                    Instant time = record.getTime();
+                    Object value = record.getValue();
+                    if (loc == null || time == null || !(value instanceof Number num)) {
+                        continue;
+                    }
+                    double v = num.doubleValue();
+                    if (!Double.isFinite(v)) {
+                        continue;
+                    }
+                    out.computeIfAbsent(loc.toString(), k -> new ArrayList<>())
+                            .add(new IndicationServiceV3.TimeSeriesPoint(time.toEpochMilli(), v));
+                }
+            }
+            out.values().forEach(list -> list.sort((a, b) -> Long.compare(a.epochMs(), b.epochMs())));
+        } catch (Exception e) {
+            LOGGER.error("Failed to query indoor {} series from InfluxDB", metric, e);
+        }
+        return out;
     }
 
     public void saveIndicationV3ToInflux(IndicationV3 indication) {

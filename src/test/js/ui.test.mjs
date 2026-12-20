@@ -236,6 +236,7 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
   const fetchCalls = [];
   let currentLightsLit = litCount;
   const scheduledTimeouts = [];
+  const scheduledIntervals = [];
   let nextTimerId = 1;
 
   const documentObj = {
@@ -270,6 +271,30 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
     if (pathOnly.endsWith('state')) {
       const base = buildSampleState(currentLightsLit);
       return { ok: true, json: async () => (stateOverride ? stateOverride(base) : base) };
+    }
+    if (pathOnly.endsWith('indoor/chart')) {
+      const qs = new URLSearchParams(url.split('?')[1] || '');
+      const metric = qs.get('metric') || 'temp';
+      const nowMs = Date.parse('2026-12-19T23:00:00Z');
+      const series = {
+        AVERAGE: [{ t: nowMs - 60000, v: metric === 'co2' ? 665 : (metric === 'ah' ? 11.1 : 23.0) }],
+        'LIVING-ROOM': [{ t: nowMs - 60000, v: metric === 'co2' ? 620 : (metric === 'ah' ? 11.2 : 23.1) }],
+        BEDROOM: [{ t: nowMs - 60000, v: metric === 'co2' ? 710 : (metric === 'ah' ? 10.9 : 22.9) }]
+      };
+      if (metric !== 'co2') {
+        series.TARGET = [{ t: nowMs - 60000, v: metric === 'ah' ? 11.5 : 23.3 }];
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          metric,
+          unit: metric === 'co2' ? 'ppm' : (metric === 'ah' ? 'g/m³' : '°C'),
+          nowEpochMs: nowMs,
+          startEpochMs: nowMs - 6 * 3600000,
+          stepSeconds: 60,
+          series
+        })
+      };
     }
     if (pathOnly.endsWith('weather/chart')) {
       const isRemote = url.includes('lat=');
@@ -378,8 +403,15 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
       const t = scheduledTimeouts.find(x => x.id === id);
       if (t) t.cleared = true;
     },
-    setInterval() { return nextTimerId++; },
-    clearInterval() {},
+    setInterval(fn, ms) {
+      const id = nextTimerId++;
+      scheduledIntervals.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearInterval(id) {
+      const t = scheduledIntervals.find(x => x.id === id);
+      if (t) t.cleared = true;
+    },
     requestAnimationFrame(fn) { fn(); }
   };
 
@@ -391,9 +423,17 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
     chartModeBtns,
     fetchCalls,
     scheduledTimeouts,
+    scheduledIntervals,
     windowObj,
     flushMicrotasks: async () => {
       for (let i = 0; i < 6; i++) await Promise.resolve();
+    },
+    runIntervalsByDelay: (delayMs) => {
+      for (const t of scheduledIntervals) {
+        if (!t.cleared && t.ms === delayMs) {
+          t.fn();
+        }
+      }
     },
     runTimersByDelay: (delayMs) => {
       for (const t of scheduledTimeouts) {
@@ -875,5 +915,82 @@ for (const [name, htmlPath, jsPath] of [
     assert.equal(tripBtn.classList.contains('trip-active'), false);
     assert.equal(chartsView.classList.contains('hidden'), true);
     assert.equal(controlsView.classList.contains('hidden'), false);
+  });
+
+  test(`${name}: indoor charts (temp/ah/co2) render native canvas with zero iframes, 5s silent polling, and clean stop`, async () => {
+    const app = bootFrontend({ htmlPath, jsPath });
+    await app.flushMicrotasks();
+
+    const chartsGrid = app.elementsById.get('chartsGrid');
+    const indoorFetches = () => app.fetchCalls.filter(c => c.url.includes('indoor/chart?'));
+    const active5sIntervals = () => app.scheduledIntervals.filter(t => !t.cleared && t.ms === 5000);
+
+    // Open charts -> Temp chart opens natively on canvas (no iframe)
+    app.elementsById.get('acCard').dispatch('click');
+    await app.flushMicrotasks();
+
+    assert.match(chartsGrid.innerHTML, /<canvas class="out-chart-canvas indoor-chart-canvas"/, `${name}: temp should render canvas`);
+    assert.doesNotMatch(chartsGrid.innerHTML, /<iframe/i, `${name}: indoor temp must not render Grafana iframe`);
+    assert.match(chartsGrid.innerHTML, /Indoor Temperature \(°F\)/);
+    assert.equal(indoorFetches().length, 1);
+    assert.ok(indoorFetches()[0].url.includes('metric=temp'), `${name}: should fetch metric=temp`);
+    assert.equal(active5sIntervals().length, 1, `${name}: should start 5s indoor poll interval`);
+
+    // 5-second poll silently fetches again without creating any iframe
+    app.runIntervalsByDelay(5000);
+    await app.flushMicrotasks();
+    assert.equal(indoorFetches().length, 2, `${name}: 5s poll should refetch indoor/chart`);
+    assert.doesNotMatch(chartsGrid.innerHTML, /<iframe/i);
+
+    // Manual refresh button fetches cleanly without iframe
+    app.elementsById.get('chartsRefreshBtn').dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(indoorFetches().length, 3, `${name}: refresh button should refetch indoor/chart`);
+    assert.doesNotMatch(chartsGrid.innerHTML, /<iframe/i);
+
+    // Toggling °F / °C flips unit cleanly without extra network fetch or iframe
+    const fetchesBeforeUnit = indoorFetches().length;
+    app.elementsById.get('unitToggleBtn').dispatch('click');
+    assert.equal(indoorFetches().length, fetchesBeforeUnit, `${name}: unit toggle redraws in place without refetching`);
+    app.elementsById.get('unitToggleBtn').dispatch('click');
+
+    // Switch to Humidity (ah) and CO2 (co2)
+    const ahBtn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'ah');
+    ahBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.match(chartsGrid.innerHTML, /Indoor Absolute Humidity \(g\/m³\)/);
+    assert.doesNotMatch(chartsGrid.innerHTML, /<iframe/i);
+    assert.ok(indoorFetches().at(-1).url.includes('metric=ah'));
+
+    const co2Btn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'co2');
+    co2Btn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.match(chartsGrid.innerHTML, /Indoor CO₂ \(ppm\)/);
+    assert.doesNotMatch(chartsGrid.innerHTML, /<iframe/i);
+    assert.ok(indoorFetches().at(-1).url.includes('metric=co2'));
+
+    // Switching range refetches with new range
+    const rangeMenu = app.elementsById.get('chartRangeMenu');
+    rangeMenu.dispatch('click', {
+      target: { closest: (sel) => sel === '[data-chart-range]' ? { getAttribute: () => '24h' } : null }
+    });
+    await app.flushMicrotasks();
+    assert.ok(indoorFetches().at(-1).url.includes('range=24h'), `${name}: range switch should query range=24h`);
+
+    // Switching to Out chart stops the 5s indoor poll interval
+    const outBtn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'out');
+    outBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(active5sIntervals().length, 0, `${name}: switching to Out chart must stop 5s indoor poll`);
+
+    // Returning to Temp restarts 5s poll, and closing charts stops it again
+    const tempBtn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'temp');
+    tempBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(active5sIntervals().length, 1);
+
+    app.elementsById.get('brandHomeBtn').dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(active5sIntervals().length, 0, `${name}: leaving charts must stop 5s indoor poll`);
   });
 }

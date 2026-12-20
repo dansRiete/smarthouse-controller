@@ -223,6 +223,55 @@ public class PanelController {
     private record RangeSpec(Duration duration, long bucketSeconds) {
     }
 
+    static final List<String> INDOOR_SERIES_KEYS = List.of("AVERAGE", "LIVING-ROOM", "BEDROOM", "TARGET");
+
+    @GetMapping("/indoor/chart")
+    public ResponseEntity<IndoorChartResponse> getIndoorChart(
+            @RequestParam(name = "metric", defaultValue = "temp") String metric,
+            @RequestParam(name = "range", defaultValue = "6h") String range) {
+        return ResponseEntity.ok(buildIndoorChart(metric, range, getUtc()));
+    }
+
+    IndoorChartResponse buildIndoorChart(String metric, String range, LocalDateTime utc) {
+        String m = metric == null ? "temp" : metric.trim().toLowerCase();
+        if (!m.equals("ah") && !m.equals("co2")) {
+            m = "temp";
+        }
+        RangeSpec spec = parseIndoorRange(range);
+        long nowMs = utc.toInstant(ZoneOffset.UTC).toEpochMilli();
+        long rangeSeconds = spec.duration().toSeconds();
+        Map<String, List<IndicationServiceV3.TimeSeriesPoint>> raw = indicationServiceV3 != null
+                ? indicationServiceV3.findIndoorChartSeries(m, rangeSeconds, spec.bucketSeconds(), nowMs)
+                : Map.of();
+        Map<String, List<ChartPointView>> series = new LinkedHashMap<>();
+        for (String key : INDOOR_SERIES_KEYS) {
+            List<ChartPointView> pts = toChartPoints(raw == null ? null : raw.get(key));
+            if (!pts.isEmpty()) {
+                series.put(key, pts);
+            }
+        }
+        String unit = switch (m) {
+            case "ah" -> "g/m³";
+            case "co2" -> "ppm";
+            default -> "°C";
+        };
+        return new IndoorChartResponse(m, unit, nowMs, nowMs - spec.duration().toMillis(), spec.bucketSeconds(), series);
+    }
+
+    private static RangeSpec parseIndoorRange(String raw) {
+        String r = raw == null ? "" : raw.trim().toLowerCase();
+        return switch (r) {
+            case "1h" -> new RangeSpec(Duration.ofHours(1), 15L);
+            case "3h" -> new RangeSpec(Duration.ofHours(3), 30L);
+            case "12h" -> new RangeSpec(Duration.ofHours(12), 120L);
+            case "24h" -> new RangeSpec(Duration.ofHours(24), 300L);
+            case "2d" -> new RangeSpec(Duration.ofDays(2), 600L);
+            case "7d" -> new RangeSpec(Duration.ofDays(7), 1800L);
+            case "30d" -> new RangeSpec(Duration.ofDays(30), 10800L);
+            default -> new RangeSpec(Duration.ofHours(6), 60L);
+        };
+    }
+
     private static RangeSpec parseChartRange(String raw) {
         if (raw == null) {
             return new RangeSpec(Duration.ofDays(2), 900L);
@@ -713,6 +762,16 @@ public class PanelController {
     }
 
     public record ChartPointView(long t, double v) {
+    }
+
+    public record IndoorChartResponse(
+            String metric,
+            String unit,
+            long nowEpochMs,
+            long startEpochMs,
+            long stepSeconds,
+            Map<String, List<ChartPointView>> series
+    ) {
     }
 
     public record OutdoorChartResponse(

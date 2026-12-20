@@ -29,4 +29,42 @@ class InfluxRepositoryTest {
     assertThat(lineProtocol).contains("unit=rpm");
     assertThat(lineProtocol).contains("speed=920.0");
   }
+
+  @Test
+  void buildIndoorFlux_tempIncludesLegacyAliasesAndAcTargetUnion() {
+    InfluxRepository repository = new InfluxRepository(null);
+    String flux = repository.buildIndoorFlux("temp", 3600L, 15L);
+
+    assertThat(flux).contains("range(start: -3600s)");
+    assertThat(flux).contains("r[\"_field\"] == \"temp\"");
+    assertThat(flux).contains("1809-JACKSON-ST-AVG");
+    assertThat(flux).contains("935-CORKWOOD-B");
+    assertThat(flux).contains("aggregateWindow(every: 15s, fn: mean, createEmpty: false)");
+    assertThat(flux).contains("AC-THRESHOLD-ON");
+    assertThat(flux).contains("AC-THRESHOLD-OFF");
+    assertThat(flux).contains("union(tables: [rooms, target])");
+  }
+
+  @Test
+  void buildIndoorFlux_ahUsesDehThresholdsAndCo2OmitsTarget() {
+    InfluxRepository repository = new InfluxRepository(null);
+
+    String ahFlux = repository.buildIndoorFlux("ah", 21600L, 60L);
+    assertThat(ahFlux).contains("r[\"_field\"] == \"ah\"");
+    assertThat(ahFlux).contains("DEH-THRESHOLD-ON");
+    assertThat(ahFlux).contains("DEH-THRESHOLD-OFF");
+    assertThat(ahFlux).contains("aggregateWindow(every: 60s, fn: last, createEmpty: false)");
+
+    String co2Flux = repository.buildIndoorFlux("co2", 86400L, 300L);
+    assertThat(co2Flux).contains("r[\"_field\"] == \"co2\"");
+    assertThat(co2Flux).contains("aggregateWindow(every: 300s, fn: mean, createEmpty: false)");
+    assertThat(co2Flux).contains("rooms |> yield(name: \"rooms\")");
+    assertThat(co2Flux).doesNotContain("TARGET");
+  }
+
+  @Test
+  void queryIndoorSeries_returnsEmptyMapWhenClientNotInitialized() {
+    InfluxRepository repository = new InfluxRepository(null);
+    assertThat(repository.queryIndoorSeries("temp", 3600L, 15L)).isEmpty();
+  }
 }

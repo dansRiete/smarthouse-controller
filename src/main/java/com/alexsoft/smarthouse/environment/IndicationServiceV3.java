@@ -9,8 +9,11 @@ import java.time.LocalDateTime;
 import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -37,6 +40,59 @@ public class IndicationServiceV3 {
     private final ConcurrentMap<String, Deque<TrendSample>> trendHistoryCache = new ConcurrentHashMap<>();
     private final Set<String> seededTrendKeys = ConcurrentHashMap.newKeySet();
     private final ConcurrentMap<String, String> lastTrendDirectionCache = new ConcurrentHashMap<>();
+
+    private record IndoorChartCacheEntry(long fetchedAtMs, Map<String, List<TimeSeriesPoint>> series) {
+    }
+
+    private final ConcurrentMap<String, IndoorChartCacheEntry> indoorChartCache = new ConcurrentHashMap<>();
+
+    /**
+     * Indoor chart series (AVERAGE, LIVING-ROOM, BEDROOM, TARGET) from InfluxDB, aggregated per step.
+     * Results are cached briefly so several clients polling every 5 seconds share one Influx query.
+     */
+    public Map<String, List<TimeSeriesPoint>> findIndoorChartSeries(String metric, long rangeSeconds, long stepSeconds, long nowMs) {
+        if (influxRepository.isEmpty() || metric == null || rangeSeconds <= 0 || stepSeconds <= 0) {
+            return Map.of();
+        }
+        String key = metric + "|" + rangeSeconds + "|" + stepSeconds;
+        long ttlMs = indoorChartCacheTtlMs(stepSeconds);
+        IndoorChartCacheEntry cached = indoorChartCache.get(key);
+        if (cached != null && nowMs - cached.fetchedAtMs() < ttlMs) {
+            return cached.series();
+        }
+        Map<String, List<TimeSeriesPoint>> series = new LinkedHashMap<>(
+                influxRepository.get().queryIndoorSeries(metric, rangeSeconds, stepSeconds));
+        if ("co2".equals(metric) && !series.containsKey(TREND_LOCATION_AVERAGE)) {
+            List<TimeSeriesPoint> avg = averageByTimestamp(series.get("LIVING-ROOM"), series.get("BEDROOM"));
+            if (!avg.isEmpty()) {
+                series.put(TREND_LOCATION_AVERAGE, avg);
+            }
+        }
+        Map<String, List<TimeSeriesPoint>> frozen = Map.copyOf(series);
+        indoorChartCache.put(key, new IndoorChartCacheEntry(nowMs, frozen));
+        return frozen;
+    }
+
+    static long indoorChartCacheTtlMs(long stepSeconds) {
+        if (stepSeconds <= 300L) {
+            return 4_000L;
+        }
+        return Math.min(15_000L, stepSeconds * 1000L / 40);
+    }
+
+    static List<TimeSeriesPoint> averageByTimestamp(List<TimeSeriesPoint> a, List<TimeSeriesPoint> b) {
+        Map<Long, double[]> sums = new TreeMap<>();
+        for (List<TimeSeriesPoint> list : List.of(a != null ? a : List.<TimeSeriesPoint>of(), b != null ? b : List.<TimeSeriesPoint>of())) {
+            for (TimeSeriesPoint p : list) {
+                double[] acc = sums.computeIfAbsent(p.epochMs(), k -> new double[2]);
+                acc[0] += p.value();
+                acc[1] += 1;
+            }
+        }
+        List<TimeSeriesPoint> out = new java.util.ArrayList<>(sums.size());
+        sums.forEach((t, acc) -> out.add(new TimeSeriesPoint(t, acc[0] / acc[1])));
+        return out;
+    }
 
     public IndicationV3 save(IndicationV3 indication) {
         cacheLatest(indication);

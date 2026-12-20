@@ -103,6 +103,12 @@
     outChartSeq: 0,
     outChartHoverX: null,
     outChartLoading: false,
+    indoorChartData: null,
+    indoorChartKey: null,
+    indoorChartSeq: 0,
+    indoorChartLoading: false,
+    indoorChartHoverX: null,
+    indoorPollTimer: null,
     intercomOpen: false,
     intercomMessages: [],
     intercomRecipients: [],
@@ -2278,9 +2284,349 @@
     }
   }
 
+  // ── Native indoor charts (Temp / Humidity / CO₂) from InfluxDB, silently refreshed every 5s ──
+  const INDOOR_POLL_MS = 5000;
+  const INDOOR_SERIES = [
+    { key: 'AVERAGE', label: 'Average', color: null, width: 2.4 },
+    { key: 'LIVING-ROOM', label: 'Living Room', color: '#a78bfa', width: 1.5 },
+    { key: 'BEDROOM', label: 'Bedroom', color: '#34d399', width: 1.5 },
+    { key: 'TARGET', label: 'Target', color: '#f87171', width: 1.4, dashed: true, step: true }
+  ];
+  const INDOOR_TITLES = { temp: 'Indoor Temperature', ah: 'Indoor Absolute Humidity', co2: 'Indoor CO₂' };
+
+  function isIndoorChartMode(mode = state.chartMode) {
+    return mode === 'temp' || mode === 'ah' || mode === 'co2';
+  }
+
+  function indoorAverageColor(metric) {
+    if (metric === 'ah') return '#38bdf8';
+    if (metric === 'co2') return '#e2e8f0';
+    return '#f59e0b';
+  }
+
+  function indoorSeriesColor(def, metric) {
+    return def.color || indoorAverageColor(metric);
+  }
+
+  function indoorUnitLabel(metric) {
+    if (metric === 'ah') return 'g/m³';
+    if (metric === 'co2') return 'ppm';
+    return state.useFahrenheit ? '°F' : '°C';
+  }
+
+  function currentIndoorKey() {
+    return new URLSearchParams({ metric: state.chartMode, range: state.chartRange }).toString();
+  }
+
+  function stopIndoorPoll() {
+    if (state.indoorPollTimer) {
+      clearInterval(state.indoorPollTimer);
+      state.indoorPollTimer = null;
+    }
+  }
+
+  function startIndoorPoll() {
+    stopIndoorPoll();
+    state.indoorPollTimer = setInterval(() => {
+      if (document.hidden || state.activeTab !== 'charts' || !isIndoorChartMode()) return;
+      if (state.indoorChartLoading) return;
+      fetchIndoorChart(true);
+    }, INDOOR_POLL_MS);
+  }
+
+  function mountIndoorChartShell() {
+    const metric = state.chartMode;
+    const existing = el.chartsGrid.querySelector?.(`.indoor-chart-card[data-metric="${metric}"]`);
+    if (existing) {
+      drawIndoorChart();
+      return;
+    }
+    const legendHtml = INDOOR_SERIES
+      .filter(s => metric !== 'co2' || s.key !== 'TARGET')
+      .map(s => `<span class="out-leg-item"><i class="in-leg-line${s.dashed ? ' dashed' : ''}" style="border-top-color:${indoorSeriesColor(s, metric)}"></i><span>${s.label}</span></span>`)
+      .join('');
+    el.chartsGrid.innerHTML = `
+      <div class="out-chart-card indoor-chart-card" data-metric="${metric}">
+        <div class="out-chart-hdr">
+          <div class="out-chart-title indoor-chart-title">${INDOOR_TITLES[metric]} (${indoorUnitLabel(metric)})</div>
+          <div class="out-chart-legend">${legendHtml}</div>
+        </div>
+        <div class="out-chart-stage indoor-chart-stage">
+          <canvas class="out-chart-canvas indoor-chart-canvas"></canvas>
+          <div class="out-chart-tooltip indoor-chart-tooltip hidden"></div>
+          <div class="out-chart-empty indoor-chart-empty">Loading chart…</div>
+        </div>
+      </div>
+    `;
+    const canvas = el.chartsGrid.querySelector?.('.indoor-chart-canvas');
+    if (canvas && typeof canvas.addEventListener === 'function') {
+      const onMove = (ev) => {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect || rect.width <= 0) return;
+        const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
+        state.indoorChartHoverX = clientX - rect.left;
+        drawIndoorChart();
+      };
+      const onLeave = () => {
+        state.indoorChartHoverX = null;
+        drawIndoorChart();
+      };
+      canvas.addEventListener('pointermove', onMove);
+      canvas.addEventListener('pointerleave', onLeave);
+      canvas.addEventListener('touchstart', onMove, { passive: true });
+      canvas.addEventListener('touchmove', onMove, { passive: true });
+      canvas.addEventListener('touchend', onLeave);
+    }
+    drawIndoorChart();
+  }
+
+  async function fetchIndoorChart(force = false) {
+    if (state.activeTab !== 'charts' || !isIndoorChartMode()) return;
+    const key = currentIndoorKey();
+    if (!force && state.indoorChartData && state.indoorChartKey === key) {
+      drawIndoorChart();
+      return;
+    }
+    const seq = ++state.indoorChartSeq;
+    state.indoorChartLoading = true;
+    try {
+      const resp = await fetch(`indoor/chart?${key}`, { cache: 'no-store' });
+      if (seq !== state.indoorChartSeq) return;
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (seq !== state.indoorChartSeq) return;
+      state.indoorChartData = data;
+      state.indoorChartKey = key;
+      drawIndoorChart();
+    } catch (_) {
+      if (seq !== state.indoorChartSeq) return;
+      if (state.indoorChartKey !== key) {
+        const emptyEl = el.chartsGrid.querySelector?.('.indoor-chart-empty');
+        if (emptyEl) {
+          emptyEl.textContent = 'Unable to load chart';
+          emptyEl.classList.remove('hidden');
+        }
+      }
+    } finally {
+      if (seq === state.indoorChartSeq) state.indoorChartLoading = false;
+    }
+  }
+
+  function drawIndoorChart() {
+    if (state.activeTab !== 'charts' || !isIndoorChartMode()) return;
+    const metric = state.chartMode;
+    const data = state.indoorChartData;
+    const titleEl = el.chartsGrid.querySelector?.('.indoor-chart-title');
+    const emptyEl = el.chartsGrid.querySelector?.('.indoor-chart-empty');
+    const tooltipEl = el.chartsGrid.querySelector?.('.indoor-chart-tooltip');
+    const canvas = el.chartsGrid.querySelector?.('.indoor-chart-canvas');
+    const stage = el.chartsGrid.querySelector?.('.indoor-chart-stage');
+    const unitLbl = indoorUnitLabel(metric);
+    if (titleEl) titleEl.textContent = `${INDOOR_TITLES[metric]} (${unitLbl})`;
+    if (!data || data.metric !== metric || state.indoorChartKey !== currentIndoorKey()) return;
+
+    const isTemp = metric === 'temp';
+    const conv = (v) => (isTemp && state.useFahrenheit ? cToF(v) : v);
+    const seriesMap = data.series || {};
+    const series = INDOOR_SERIES
+      .filter(def => Array.isArray(seriesMap[def.key]) && seriesMap[def.key].length > 0)
+      .map(def => ({
+        ...def,
+        color: indoorSeriesColor(def, metric),
+        pts: seriesMap[def.key].map(p => ({ t: p.t, v: conv(p.v) })).filter(p => Number.isFinite(p.v))
+      }))
+      .filter(s => s.pts.length > 0);
+
+    if (emptyEl) {
+      if (series.length === 0) {
+        emptyEl.textContent = 'No data for this range';
+        emptyEl.classList.remove('hidden');
+      } else {
+        emptyEl.classList.add('hidden');
+      }
+    }
+    if (!canvas || !stage || typeof canvas.getContext !== 'function' || series.length === 0) return;
+
+    const rect = stage.getBoundingClientRect();
+    const w = Math.max(200, Math.floor(rect.width || 460));
+    const h = Math.max(140, Math.floor(rect.height || 260));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const padL = 46;
+    const padR = 14;
+    const padT = 14;
+    const padB = 24;
+    const plotW = Math.max(60, w - padL - padR);
+    const plotH = Math.max(60, h - padT - padB);
+
+    const endMs = data.nowEpochMs || Date.now();
+    const startMs = Math.min(data.startEpochMs || (endMs - 6 * 3600000), endMs - 60000);
+    const spanMs = Math.max(1, endMs - startMs);
+    const stepMs = Math.max(1000, (data.stepSeconds || 60) * 1000);
+    const xForTime = (t) => padL + Math.max(0, Math.min(1, (t - startMs) / spanMs)) * plotW;
+    const timeForX = (x) => startMs + ((Math.max(padL, Math.min(padL + plotW, x)) - padL) / plotW) * spanMs;
+
+    const allVals = series.flatMap(s => s.pts.map(p => p.v));
+    let yMin = Math.min(...allVals);
+    let yMax = Math.max(...allVals);
+    const minSpan = metric === 'co2' ? 60 : (metric === 'ah' ? 0.6 : (state.useFahrenheit ? 1.5 : 0.8));
+    if (yMax - yMin < minSpan) {
+      const mid = (yMax + yMin) / 2;
+      yMin = mid - minSpan / 2;
+      yMax = mid + minSpan / 2;
+    }
+    const yPad = (yMax - yMin) * 0.1;
+    yMin -= yPad;
+    yMax += yPad;
+    const yFor = (v) => padT + plotH - ((v - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
+    const ySpan = yMax - yMin;
+    const decimals = metric === 'co2' ? 0 : (ySpan < 3 ? 1 : 0);
+
+    const ticks = 4;
+    ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+    for (let i = 0; i <= ticks; i++) {
+      const f = i / ticks;
+      const y = padT + plotH - f * plotH;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      const v = yMin + f * ySpan;
+      ctx.fillStyle = '#94a3b8';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${v.toFixed(decimals)}${isTemp ? '°' : ''}`, padL - 6, y);
+    }
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.textBaseline = 'top';
+    const xTicks = plotW >= 420 ? 5 : (plotW >= 260 ? 4 : 3);
+    for (let i = 0; i <= xTicks; i++) {
+      const t = startMs + (i / xTicks) * spanMs;
+      ctx.textAlign = i === 0 ? 'left' : (i === xTicks ? 'right' : 'center');
+      ctx.fillText(formatChartTick(t, undefined, spanMs), xForTime(t), padT + plotH + 7);
+    }
+
+    const gapMs = stepMs * 3.5;
+    const tracePath = (s) => {
+      ctx.beginPath();
+      let prev = null;
+      for (const p of s.pts) {
+        const x = xForTime(p.t);
+        const y = yFor(p.v);
+        if (!prev || p.t - prev.t > gapMs) {
+          ctx.moveTo(x, y);
+        } else if (s.step) {
+          ctx.lineTo(x, yFor(prev.v));
+          ctx.lineTo(x, y);
+        } else {
+          ctx.lineTo(x, y);
+        }
+        prev = p;
+      }
+    };
+
+    const avg = series.find(s => s.key === 'AVERAGE');
+    if (avg && avg.pts.length > 1) {
+      const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      grad.addColorStop(0, `${avg.color}33`);
+      grad.addColorStop(1, `${avg.color}00`);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(xForTime(avg.pts[0].t), padT + plotH);
+      for (const p of avg.pts) ctx.lineTo(xForTime(p.t), yFor(p.v));
+      ctx.lineTo(xForTime(avg.pts[avg.pts.length - 1].t), padT + plotH);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const drawOrder = ['TARGET', 'LIVING-ROOM', 'BEDROOM', 'AVERAGE'];
+    for (const key of drawOrder) {
+      const s = series.find(x => x.key === key);
+      if (!s) continue;
+      ctx.save();
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.width;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = key === 'AVERAGE' || key === 'TARGET' ? 1 : 0.85;
+      if (s.dashed) ctx.setLineDash([5, 4]);
+      tracePath(s);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (avg) {
+      const last = avg.pts[avg.pts.length - 1];
+      ctx.save();
+      ctx.fillStyle = avg.color;
+      ctx.beginPath();
+      ctx.arc(xForTime(last.t), yFor(last.v), 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const hoverX = state.indoorChartHoverX;
+    if (hoverX != null && hoverX >= padL && hoverX <= padL + plotW) {
+      const hoverT = timeForX(hoverX);
+      const ref = findNearestPoint((avg || series[0]).pts, hoverT);
+      const refT = ref ? ref.t : hoverT;
+      const cx = xForTime(refT);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.32)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, padT);
+      ctx.lineTo(cx, padT + plotH);
+      ctx.stroke();
+      const rows = [];
+      for (const s of series) {
+        const p = findNearestPoint(s.pts, refT);
+        if (!p || Math.abs(p.t - refT) > gapMs) continue;
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(xForTime(p.t), yFor(p.v), 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        const valStr = metric === 'co2' ? `${Math.round(p.v)} ppm` : `${p.v.toFixed(1)}${isTemp ? unitLbl : ' g/m³'}`;
+        rows.push(`<div class="out-tt-row"><i class="in-leg-line${s.dashed ? ' dashed' : ''}" style="border-top-color:${s.color}"></i><span>${s.label}</span><strong>${valStr}</strong></div>`);
+      }
+      ctx.restore();
+      if (tooltipEl) {
+        tooltipEl.innerHTML = `
+          <div class="out-tt-hdr"><span>${escapeHtml(formatChartTooltipTime(refT))}</span></div>
+          ${rows.join('')}
+        `;
+        tooltipEl.classList.remove('hidden');
+        const placeLeft = cx > padL + plotW * 0.58;
+        tooltipEl.style.left = placeLeft ? `${Math.max(8, cx - 175)}px` : `${Math.min(w - 175, cx + 10)}px`;
+        tooltipEl.style.top = `${padT + 6}px`;
+      }
+    } else if (tooltipEl) {
+      tooltipEl.classList.add('hidden');
+    }
+  }
+
   function renderCharts(forceReload = false) {
     closeRangeMenu();
     syncChartButtons();
+    if (state.activeTab !== 'charts' || !isIndoorChartMode()) {
+      stopIndoorPoll();
+      state.indoorChartHoverX = null;
+    }
     if (state.activeTab !== 'charts') {
       el.chartsView.classList.remove('out-split');
       el.weatherCard.classList.add('hidden');
@@ -2306,6 +2652,12 @@
       }
       fetchWeatherForecast(forceReload);
       fetchOutdoorChart(forceReload);
+    } else if (isIndoorChartMode()) {
+      mountIndoorChartShell();
+      fetchIndoorChart(true);
+      startIndoorPoll();
+      state.weatherExpanded = false;
+      closeWeatherSearchMenu();
     } else {
       const range = activeChartRange();
       const bust = forceReload ? Date.now() : 0;
@@ -2387,6 +2739,7 @@
 
   function closeCharts(keepHidden = false) {
     closeRangeMenu();
+    stopIndoorPoll();
     resetWeatherToHome(true);
     state.weatherExpanded = false;
     state.showWeatherSidebar = false;
@@ -3077,12 +3430,15 @@
       renderWeatherCardContent();
       if (isOutdoorChartMode()) drawOutdoorChart();
     }
+    if (state.activeTab === 'charts' && isIndoorChartMode()) drawIndoorChart();
     auditUiAction('unit.toggle', 'UNIT', { unit: state.useFahrenheit ? 'F' : 'C' });
   });
 
   window.addEventListener('resize', () => {
     if (state.activeTab === 'charts' && isOutdoorChartMode()) {
       drawOutdoorChart();
+    } else if (state.activeTab === 'charts' && isIndoorChartMode()) {
+      drawIndoorChart();
     }
   });
 

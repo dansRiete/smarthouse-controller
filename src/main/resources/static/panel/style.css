@@ -1116,6 +1116,18 @@ html, body {
   display: inline-block;
 }
 
+.in-leg-line {
+  width: 12px;
+  height: 0;
+  border-top: 2px solid currentColor;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.in-leg-line.dashed {
+  border-top-style: dashed;
+}
+
 .out-chart-stage {
   position: relative;
   flex: 1;

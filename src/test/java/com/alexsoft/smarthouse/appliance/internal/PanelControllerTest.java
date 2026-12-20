@@ -444,4 +444,46 @@ class PanelControllerTest {
     assertThat(remote.futurePrecip(), hasSize(1));
     verify(indicationServiceV3, never()).findBucketedSeries(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyLong());
   }
+
+  @Test
+  void buildIndoorChart_queriesInfluxSeriesWithRangeStepsAndOrdersCanonicalKeys() {
+    long nowMs = NOW.toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
+    when(indicationServiceV3.findIndoorChartSeries("temp", 3600L, 15L, nowMs))
+        .thenReturn(Map.of(
+            "TARGET", List.of(new IndicationServiceV3.TimeSeriesPoint(nowMs - 60_000L, 24.0)),
+            "BEDROOM", List.of(new IndicationServiceV3.TimeSeriesPoint(nowMs - 60_000L, 23.8)),
+            "AVERAGE", List.of(new IndicationServiceV3.TimeSeriesPoint(nowMs - 60_000L, 24.1)),
+            "LIVING-ROOM", List.of(new IndicationServiceV3.TimeSeriesPoint(nowMs - 60_000L, 24.4))
+        ));
+
+    PanelController.IndoorChartResponse tempResp = panelController.buildIndoorChart("temp", "1h", NOW);
+    assertThat(tempResp.metric(), is("temp"));
+    assertThat(tempResp.unit(), is("°C"));
+    assertThat(tempResp.nowEpochMs(), is(nowMs));
+    assertThat(tempResp.startEpochMs(), is(nowMs - 3600_000L));
+    assertThat(tempResp.stepSeconds(), is(15L));
+    assertThat(List.copyOf(tempResp.series().keySet()), is(List.of("AVERAGE", "LIVING-ROOM", "BEDROOM", "TARGET")));
+    assertThat(tempResp.series().get("AVERAGE").get(0).v(), is(24.1));
+
+    when(indicationServiceV3.findIndoorChartSeries("ah", 21600L, 60L, nowMs))
+        .thenReturn(Map.of(
+            "AVERAGE", List.of(new IndicationServiceV3.TimeSeriesPoint(nowMs - 120_000L, 10.4)),
+            "TARGET", List.of(new IndicationServiceV3.TimeSeriesPoint(nowMs - 120_000L, 10.0))
+        ));
+    PanelController.IndoorChartResponse ahResp = panelController.buildIndoorChart("ah", "6h", NOW);
+    assertThat(ahResp.metric(), is("ah"));
+    assertThat(ahResp.unit(), is("g/m³"));
+    assertThat(ahResp.stepSeconds(), is(60L));
+    assertThat(List.copyOf(ahResp.series().keySet()), is(List.of("AVERAGE", "TARGET")));
+
+    when(indicationServiceV3.findIndoorChartSeries("co2", 2592000L, 10800L, nowMs))
+        .thenReturn(Map.of(
+            "LIVING-ROOM", List.of(new IndicationServiceV3.TimeSeriesPoint(nowMs - 3600_000L, 640.0))
+        ));
+    PanelController.IndoorChartResponse co2Resp = panelController.buildIndoorChart("co2", "30d", NOW);
+    assertThat(co2Resp.metric(), is("co2"));
+    assertThat(co2Resp.unit(), is("ppm"));
+    assertThat(co2Resp.stepSeconds(), is(10800L));
+    assertThat(List.copyOf(co2Resp.series().keySet()), is(List.of("LIVING-ROOM")));
+  }
 }
