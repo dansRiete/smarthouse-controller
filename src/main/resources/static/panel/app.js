@@ -2287,10 +2287,10 @@
   // ── Native indoor charts (Temp / Humidity / CO₂) from InfluxDB, silently refreshed every 5s ──
   const INDOOR_POLL_MS = 5000;
   const INDOOR_SERIES = [
-    { key: 'AVERAGE', label: 'Average', color: null, width: 2.4 },
-    { key: 'LIVING-ROOM', label: 'Living Room', color: '#a78bfa', width: 1.5 },
-    { key: 'BEDROOM', label: 'Bedroom', color: '#34d399', width: 1.5 },
-    { key: 'TARGET', label: 'Target', color: '#f87171', width: 1.4, dashed: true, step: true }
+    { key: 'AVERAGE', label: 'Average', color: '#56A64B', width: 2.4 },
+    { key: 'LIVING-ROOM', label: 'Living Room', color: '#F2495C', width: 1.5 },
+    { key: 'BEDROOM', label: 'Bedroom', color: '#3274D9', width: 1.5 },
+    { key: 'TARGET', label: 'Target', color: '#8E8E8E', width: 1.4, dashed: true, step: true }
   ];
   const INDOOR_TITLES = { temp: 'Indoor Temperature', ah: 'Indoor Absolute Humidity', co2: 'Indoor CO₂' };
 
@@ -2298,14 +2298,8 @@
     return mode === 'temp' || mode === 'ah' || mode === 'co2';
   }
 
-  function indoorAverageColor(metric) {
-    if (metric === 'ah') return '#38bdf8';
-    if (metric === 'co2') return '#e2e8f0';
-    return '#f59e0b';
-  }
-
-  function indoorSeriesColor(def, metric) {
-    return def.color || indoorAverageColor(metric);
+  function indoorSeriesColor(def) {
+    return def.color;
   }
 
   function indoorUnitLabel(metric) {

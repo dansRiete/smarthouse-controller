@@ -932,6 +932,10 @@ for (const [name, htmlPath, jsPath] of [
     assert.match(chartsGrid.innerHTML, /<canvas class="out-chart-canvas indoor-chart-canvas"/, `${name}: temp should render canvas`);
     assert.doesNotMatch(chartsGrid.innerHTML, /<iframe/i, `${name}: indoor temp must not render Grafana iframe`);
     assert.match(chartsGrid.innerHTML, /Indoor Temperature \(°F\)/);
+    assert.match(chartsGrid.innerHTML, /border-top-color:#56A64B">.*Average/);
+    assert.match(chartsGrid.innerHTML, /border-top-color:#F2495C">.*Living Room/);
+    assert.match(chartsGrid.innerHTML, /border-top-color:#3274D9">.*Bedroom/);
+    assert.match(chartsGrid.innerHTML, /border-top-color:#8E8E8E">.*Target/);
     assert.equal(indoorFetches().length, 1);
     assert.ok(indoorFetches()[0].url.includes('metric=temp'), `${name}: should fetch metric=temp`);
     assert.equal(active5sIntervals().length, 1, `${name}: should start 5s indoor poll interval`);
