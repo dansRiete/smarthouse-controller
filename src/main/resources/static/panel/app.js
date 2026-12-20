@@ -1779,15 +1779,15 @@
     const unitLbl = state.useFahrenheit ? '°F' : '°C';
     const legendHtml = isWind
       ? `<span class="out-leg-item"><i class="out-leg-dot wind"></i><span>Wind (mph)</span></span>
-         <span class="out-leg-item"><i class="out-leg-bar"></i><span>Precip (mm/h)</span></span>
          <span class="out-leg-item"><i class="out-leg-dash"></i><span>Forecast</span></span>`
       : `<span class="out-leg-item"><i class="out-leg-dot temp"></i><span class="out-leg-temp">Temp (${unitLbl})</span></span>
          <span class="out-leg-item"><i class="out-leg-dot ah"></i><span>AH (g/m³)</span></span>
+         <span class="out-leg-item"><i class="out-leg-bar"></i><span>Precip (mm/h)</span></span>
          <span class="out-leg-item"><i class="out-leg-dash"></i><span>Forecast</span></span>`;
     el.chartsGrid.innerHTML = `
       <div class="out-chart-card">
         <div class="out-chart-hdr">
-          <div class="out-chart-title">${isWind ? 'Outdoor · Wind &amp; Precip' : 'Outdoor · Temp &amp; AH'}</div>
+          <div class="out-chart-title">${isWind ? 'Outdoor · Wind' : 'Outdoor · Temp, AH &amp; Precip'}</div>
           <div class="out-chart-legend">${legendHtml}</div>
         </div>
         <div class="out-chart-stage">
@@ -1890,10 +1890,10 @@
     if (titleEl) {
       if (state.tripMode) {
         titleEl.textContent = isWindMode
-          ? `${data.locationName || BOLZANO_TRIP.displayName} · Wind & Precip (Dec 25 – Jan 4)`
+          ? `${data.locationName || BOLZANO_TRIP.displayName} · Wind (Dec 25 – Jan 4)`
           : `${data.locationName || BOLZANO_TRIP.displayName} · Trip (Dec 25 – Jan 4)`;
       } else if (isWindMode) {
-        titleEl.textContent = `${data.locationName || 'Outdoor'} · Wind & Precip (+${data.forecastDays || 5}d)`;
+        titleEl.textContent = `${data.locationName || 'Outdoor'} · Wind (+${data.forecastDays || 5}d)`;
       } else {
         const srcTag = data.pastSource === 'recorded' ? 'Recorded' : 'Historical';
         titleEl.textContent = `${data.locationName || 'Outdoor'} · ${srcTag} + ${data.forecastDays || 5}d`;
@@ -1901,10 +1901,12 @@
     }
 
     const pastLeft = isWindMode ? (data.pastWind || []) : (data.pastTemp || []);
-    const pastRight = isWindMode ? (data.pastPrecip || []) : (data.pastAh || []);
+    const pastRight = isWindMode ? [] : (data.pastAh || []);
     const futureLeft = isWindMode ? (data.futureWind || []) : (data.futureTemp || []);
-    const futureRight = isWindMode ? (data.futurePrecip || []) : (data.futureAh || []);
-    const hasAny = pastLeft.length || pastRight.length || futureLeft.length || futureRight.length;
+    const futureRight = isWindMode ? [] : (data.futureAh || []);
+    const pastPrecip = isWindMode ? [] : (data.pastPrecip || []);
+    const futurePrecip = isWindMode ? [] : (data.futurePrecip || []);
+    const hasAny = pastLeft.length || pastRight.length || futureLeft.length || futureRight.length || pastPrecip.length || futurePrecip.length;
     if (emptyEl) {
       if (!hasAny) {
         emptyEl.textContent = 'No weather data available';
@@ -1930,7 +1932,7 @@
     ctx.clearRect(0, 0, w, h);
 
     const padL = isWindMode ? 48 : 44;
-    const padR = isWindMode ? 44 : 40;
+    const padR = isWindMode ? 16 : 40;
     const padT = 26;
     const padB = 26;
     const plotW = Math.max(60, w - padL - padR);
@@ -1960,6 +1962,8 @@
     const mappedFutL = isWindMode ? futureLeft : futureLeft.map(p => ({ t: p.t, v: dispTemp(p.v) }));
     const allLeft = [...mappedPastL, ...mappedFutL].map(p => p.v).filter(Number.isFinite);
     const allRight = [...pastRight, ...futureRight].map(p => p.v).filter(Number.isFinite);
+    const allPrecip = [...pastPrecip, ...futurePrecip].map(p => p.v).filter(Number.isFinite);
+    const pMax = Math.max(2, (allPrecip.length ? Math.max(...allPrecip) : 0) * 1.15);
 
     let lMin, lMax, rMin, rMax;
     if (isWindMode) {
@@ -1967,8 +1971,7 @@
       const wMax = allLeft.length ? Math.max(...allLeft) : 15;
       lMax = Math.max(12, Math.ceil(wMax * 1.15 / 5) * 5);
       rMin = 0;
-      const pMax = allRight.length ? Math.max(...allRight) : 2;
-      rMax = Math.max(2, pMax * 1.2);
+      rMax = 1;
     } else {
       lMin = allLeft.length ? Math.min(...allLeft) : (state.useFahrenheit ? 50 : 10);
       lMax = allLeft.length ? Math.max(...allLeft) : (state.useFahrenheit ? 85 : 30);
@@ -2045,13 +2048,12 @@
       ctx.textBaseline = 'middle';
       ctx.fillText(isWindMode ? `${Math.round(lv)}mph` : `${Math.round(lv)}°`, padL - 6, y);
 
-      const rv = rMin + f * (rMax - rMin);
-      ctx.fillStyle = isWindMode ? '#60a5fa' : '#38bdf8';
-      ctx.textAlign = 'left';
-      const rTxt = isWindMode
-        ? (rMax >= 10 ? `${Math.round(rv)}mm` : `${rv.toFixed(1)}mm`)
-        : `${rv.toFixed(0)}g`;
-      ctx.fillText(rTxt, padL + plotW + 6, y);
+      if (!isWindMode) {
+        const rv = rMin + f * (rMax - rMin);
+        ctx.fillStyle = '#38bdf8';
+        ctx.textAlign = 'left';
+        ctx.fillText(`${rv.toFixed(0)}g`, padL + plotW + 6, y);
+      }
     }
 
     // X-axis time ticks (past + future)
@@ -2112,16 +2114,16 @@
       const regionW = isFuture ? (padL + plotW - nowX) : (nowX - padL);
       const barW = Math.max(2, Math.min(8, (regionW / Math.max(12, pts.length)) * 0.78));
       const baseY = padT + plotH;
+      const maxBarH = plotH * 0.36;
       ctx.save();
-      ctx.fillStyle = isFuture ? 'rgba(96, 165, 250, 0.38)' : 'rgba(59, 130, 246, 0.72)';
-      ctx.strokeStyle = isFuture ? 'rgba(96, 165, 250, 0.85)' : 'rgba(96, 165, 250, 0.95)';
-      ctx.lineWidth = 0.8;
+      ctx.fillStyle = isFuture ? 'rgba(96, 165, 250, 0.34)' : 'rgba(59, 130, 246, 0.56)';
+      ctx.strokeStyle = isFuture ? 'rgba(96, 165, 250, 0.72)' : 'rgba(96, 165, 250, 0.82)';
+      ctx.lineWidth = 0.75;
       for (let i = 0; i < pts.length; i++) {
         const v = pts[i].v;
         if (!(v > 0.01)) continue;
         const px = xForTime(pts[i].t);
-        const py = yForRight(v);
-        const bh = Math.max(2, baseY - py);
+        const bh = Math.max(2, Math.min(maxBarH, (v / pMax) * maxBarH));
         ctx.fillRect(px - barW / 2, baseY - bh, barW, bh);
         if (isFuture && bh >= 3) {
           ctx.strokeRect(px - barW / 2, baseY - bh, barW, bh);
@@ -2130,12 +2132,48 @@
       ctx.restore();
     };
 
+    const drawWindArea = (pts, isFuture, bridgeFromPt) => {
+      if (!pts || pts.length === 0) return;
+      const baseY = padT + plotH;
+      ctx.save();
+      ctx.fillStyle = isFuture ? 'rgba(45, 212, 191, 0.07)' : 'rgba(45, 212, 191, 0.13)';
+      ctx.beginPath();
+      let firstX = null;
+      let lastX = null;
+      if (bridgeFromPt && Math.abs(pts[0].t - bridgeFromPt.t) <= 4 * 3600000) {
+        firstX = xForTime(bridgeFromPt.t);
+        ctx.moveTo(firstX, baseY);
+        ctx.lineTo(firstX, yForLeft(bridgeFromPt.v));
+      }
+      for (let i = 0; i < pts.length; i++) {
+        const px = xForTime(pts[i].t);
+        const py = yForLeft(pts[i].v);
+        if (firstX == null) {
+          firstX = px;
+          ctx.moveTo(firstX, baseY);
+          ctx.lineTo(px, py);
+        } else {
+          ctx.lineTo(px, py);
+        }
+        lastX = px;
+      }
+      if (lastX != null) {
+        ctx.lineTo(lastX, baseY);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
     if (isWindMode) {
-      drawPrecipBars(pastRight, false);
-      drawPrecipBars(futureRight, true);
+      const bridgeWind = mappedPastL.length ? mappedPastL[mappedPastL.length - 1] : null;
+      drawWindArea(mappedPastL, false, null);
+      drawWindArea(mappedFutL, true, bridgeWind);
       drawSeries(mappedPastL, yForLeft, '#2dd4bf', false, null);
-      drawSeries(mappedFutL, yForLeft, '#2dd4bf', true, mappedPastL.length ? mappedPastL[mappedPastL.length - 1] : null);
+      drawSeries(mappedFutL, yForLeft, '#2dd4bf', true, bridgeWind);
     } else {
+      drawPrecipBars(pastPrecip, false);
+      drawPrecipBars(futurePrecip, true);
       drawSeries(pastRight, yForRight, '#38bdf8', false, null);
       drawSeries(futureRight, yForRight, '#38bdf8', true, pastRight.length ? pastRight[pastRight.length - 1] : null);
       drawSeries(mappedPastL, yForLeft, '#f59e0b', false, null);
@@ -2193,7 +2231,8 @@
       const hoverT = timeForX(state.outChartHoverX);
       const isFuture = hoverT > nowMs;
       const lPt = findNearestPoint(isFuture ? mappedFutL : mappedPastL, hoverT);
-      const rPt = findNearestPoint(isFuture ? futureRight : pastRight, hoverT);
+      const rPt = isWindMode ? null : findNearestPoint(isFuture ? futureRight : pastRight, hoverT);
+      const pPt = isWindMode ? null : findNearestPoint(isFuture ? futurePrecip : pastPrecip, hoverT);
       const refT = lPt ? lPt.t : (rPt ? rPt.t : hoverT);
       const cx = xForTime(refT);
 
@@ -2211,7 +2250,7 @@
         ctx.fill();
       }
       if (rPt) {
-        ctx.fillStyle = isWindMode ? '#60a5fa' : '#38bdf8';
+        ctx.fillStyle = '#38bdf8';
         ctx.beginPath();
         ctx.arc(xForTime(rPt.t), yForRight(rPt.v), 3.5, 0, Math.PI * 2);
         ctx.fill();
@@ -2221,10 +2260,10 @@
       if (tooltipEl) {
         const tag = isFuture ? 'Forecast' : ((!isWindMode && data.pastSource === 'recorded') ? 'Recorded' : 'Historical');
         const rowsHtml = isWindMode
-          ? `<div class="out-tt-row"><i class="out-leg-dot wind"></i><span>Wind</span><strong>${lPt ? `${lPt.v.toFixed(1)} mph` : '--'}</strong></div>
-             <div class="out-tt-row"><i class="out-leg-bar"></i><span>Precip</span><strong>${rPt ? `${rPt.v.toFixed(1)} mm/h` : '--'}</strong></div>`
+          ? `<div class="out-tt-row"><i class="out-leg-dot wind"></i><span>Wind</span><strong>${lPt ? `${lPt.v.toFixed(1)} mph` : '--'}</strong></div>`
           : `<div class="out-tt-row"><i class="out-leg-dot temp"></i><span>Temp</span><strong>${lPt ? `${lPt.v.toFixed(1)}${unitLbl}` : '--'}</strong></div>
-             <div class="out-tt-row"><i class="out-leg-dot ah"></i><span>AH</span><strong>${rPt ? `${rPt.v.toFixed(1)} g/m³` : '--'}</strong></div>`;
+             <div class="out-tt-row"><i class="out-leg-dot ah"></i><span>AH</span><strong>${rPt ? `${rPt.v.toFixed(1)} g/m³` : '--'}</strong></div>
+             <div class="out-tt-row"><i class="out-leg-bar"></i><span>Precip</span><strong>${pPt ? `${pPt.v.toFixed(1)} mm/h` : '0.0 mm/h'}</strong></div>`;
         tooltipEl.innerHTML = `
           <div class="out-tt-hdr"><span>${escapeHtml(formatChartTooltipTime(refT, data.timezone))}</span><span class="out-tt-tag${isFuture ? ' fut' : ''}">${tag}</span></div>
           ${rowsHtml}
@@ -3737,6 +3776,16 @@
     el.voiceBanner.classList.add('hidden');
   });
 
+  function resetToHomeScreen() {
+    closeLockModal();
+    closeWeatherSearchMenu();
+    closeRangeMenu();
+    if (state.intercomOpen) closeIntercomModal();
+    if (state.activeTab === 'charts') closeCharts();
+    else if (state.activeTab === 'lights') closeLights();
+  }
+  window.smarthouseResetHome = resetToHomeScreen;
+
   // Init
   updateClock();
   setInterval(updateClock, 15000);
@@ -3746,6 +3795,9 @@
   } else if (IS_EMBED_DESKTOP) {
     document.body.classList.add('embed-desktop');
     applyUiBrightness(1.0);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) resetToHomeScreen();
+    });
   } else {
     setInterval(applyPixelShift, PIXEL_SHIFT_MS);
     pollUiBrightness();

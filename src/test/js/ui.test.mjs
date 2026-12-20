@@ -391,6 +391,7 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
     chartModeBtns,
     fetchCalls,
     scheduledTimeouts,
+    windowObj,
     flushMicrotasks: async () => {
       for (let i = 0; i < 6; i++) await Promise.resolve();
     },
@@ -531,26 +532,27 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     assert.match(weatherBody.innerHTML, /wx-wind-arrow/);
     assert.match(weatherBody.innerHTML, /wx-day-ah/);
 
-    // Weather page shows ONLY Out and Wind / Rain tabs (Temp, Humidity, CO2 hidden)
+    // Weather page shows ONLY Out (Temp + AH + Precip) and Wind tabs (Temp, Humidity, CO2 hidden)
     for (const btn of app.chartModeBtns) {
       const m = btn.getAttribute('data-chart-mode');
       const expectedHidden = m !== 'out' && m !== 'out-wind';
-      assert.equal(btn.classList.contains('hidden'), expectedHidden, `${name}: only Out and Wind/Rain tabs should be visible on weather page (got ${m})`);
+      assert.equal(btn.classList.contains('hidden'), expectedHidden, `${name}: only Out and Wind tabs should be visible on weather page (got ${m})`);
     }
     assert.ok(app.fetchCalls.some(c => c.url.includes('weather/chart?') && c.url.includes('forecastDays=5')), 'Initial weather page should fetch 5-day outdoor chart');
+    assert.match(app.elementsById.get('chartsGrid').innerHTML, /Precip \(mm\/h\)/, 'Main Out chart should include Precip (mm/h) legend');
 
-    // Switch to Wind / Rain tab -> renders Wind & Precip legend without extra network fetch
+    // Switch to Wind tab -> renders Wind-only legend (no Precip) without extra network fetch
     const chartCallsBeforeWind = app.fetchCalls.filter(c => c.url.includes('weather/chart?')).length;
     const windBtn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'out-wind');
     windBtn.dispatch('click');
     await app.flushMicrotasks();
-    assert.equal(chartsView.classList.contains('out-split'), true, 'Weather sidebar must remain open on Wind/Rain tab');
+    assert.equal(chartsView.classList.contains('out-split'), true, 'Weather sidebar must remain open on Wind tab');
     assert.match(app.elementsById.get('chartsGrid').innerHTML, /Wind \(mph\)/);
-    assert.match(app.elementsById.get('chartsGrid').innerHTML, /Precip \(mm\/h\)/);
+    assert.doesNotMatch(app.elementsById.get('chartsGrid').innerHTML, /Precip \(mm\/h\)/, 'Wind tab should show wind only without Precip');
     assert.equal(
       app.fetchCalls.filter(c => c.url.includes('weather/chart?')).length,
       chartCallsBeforeWind,
-      'Switching between Out and Wind/Rain should reuse cached chart data'
+      'Switching between Out and Wind should reuse cached chart data'
     );
 
     // Verify all 8 range options are in dropdown
@@ -860,6 +862,16 @@ for (const [name, htmlPath, jsPath] of [
     // Clicking #tripBtn again closes trip view back to controls
     tripBtn.dispatch('click');
     await app.flushMicrotasks();
+    assert.equal(tripBtn.classList.contains('trip-active'), false);
+    assert.equal(chartsView.classList.contains('hidden'), true);
+    assert.equal(controlsView.classList.contains('hidden'), false);
+
+    // Re-open trip view and invoke window.smarthouseResetHome() (called when desktop popover hides)
+    tripBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(tripBtn.classList.contains('trip-active'), true);
+    assert.equal(typeof app.windowObj.smarthouseResetHome, 'function');
+    app.windowObj.smarthouseResetHome();
     assert.equal(tripBtn.classList.contains('trip-active'), false);
     assert.equal(chartsView.classList.contains('hidden'), true);
     assert.equal(controlsView.classList.contains('hidden'), false);

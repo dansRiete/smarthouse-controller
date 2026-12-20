@@ -519,6 +519,18 @@ html, body {
   color: rgba(56, 189, 248, 0.94);
 }
 
+.hyst-indicator.ind-ac.dir-up {
+  color: #f59e0b;
+}
+
+.hyst-indicator.ind-ac.dir-down {
+  color: #38bdf8;
+}
+
+.hyst-indicator.ind-ac.dir-flat {
+  color: #e2e8f0;
+}
+
 .hyst-indicator.ind-deh {
   color: rgba(74, 222, 128, 0.95);
 }
