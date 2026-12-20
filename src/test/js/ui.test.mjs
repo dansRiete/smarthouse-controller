@@ -208,7 +208,7 @@ function buildSampleWeather() {
   };
 }
 
-function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, search = '' }) {
+function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, search = '', innerWidth, innerHeight }) {
   const html = readText(htmlPath);
   const js = readText(jsPath);
   const htmlIds = extractHtmlIds(html);
@@ -256,6 +256,8 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
   };
 
   const windowObj = {
+    innerWidth,
+    innerHeight,
     location: { protocol: 'https:', hostname: '192.168.0.201', origin: 'https://192.168.0.201', search },
     history: { state: null, pushState(st) { this.state = st; }, back() {} },
     addEventListener(type, fn) { (winListeners[type] ||= []).push(fn); },
@@ -998,3 +1000,51 @@ for (const [name, htmlPath, jsPath] of [
     assert.equal(active5sIntervals().length, 0, `${name}: leaving charts must stop 5s indoor poll`);
   });
 }
+
+test('web desktop (>=900px): stacks Out and Wind charts, shows 7-day forecast + metric tiles, and caps vertical stretching', async () => {
+  const app = bootFrontend({
+    htmlPath: WEB_HTML_PATH,
+    jsPath: WEB_JS_PATH,
+    innerWidth: 1440,
+    innerHeight: 1100
+  });
+  await app.flushMicrotasks();
+
+  const outdoorBadge = app.elementsById.get('outdoorBadge');
+  const chartsGrid = app.elementsById.get('chartsGrid');
+  const weatherBody = app.elementsById.get('weatherBody');
+
+  outdoorBadge.dispatch('click');
+  await app.flushMicrotasks();
+
+  // Stacked Out + Wind cards rendered from a single weather/chart fetch
+  assert.equal(chartsGrid.classList.contains('out-stacked'), true);
+  assert.match(chartsGrid.innerHTML, /data-out-card="out"/);
+  assert.match(chartsGrid.innerHTML, /data-out-card="wind"/);
+  assert.match(chartsGrid.innerHTML, /Precip \(mm\/h\)/);
+  assert.match(chartsGrid.innerHTML, /Wind \(mph\)/);
+  assert.equal(
+    app.fetchCalls.filter(c => c.url.includes('weather/chart?')).length,
+    1,
+    'Stacked desktop weather should fetch outdoor chart data once for both cards'
+  );
+
+  // Wind tab button is hidden when Wind is stacked below Out on desktop
+  const windBtn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'out-wind');
+  const outBtn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'out');
+  assert.equal(outBtn.classList.contains('hidden'), false);
+  assert.equal(windBtn.classList.contains('hidden'), true);
+
+  // Left weather card shows 4-up metric tiles, framed hourly strip, column headers, and 7 daily rows
+  assert.match(weatherBody.innerHTML, /wx-metrics-grid/);
+  assert.match(weatherBody.innerHTML, /wx-hourly-framed/);
+  assert.match(weatherBody.innerHTML, /wx-col-hdr/);
+  assert.equal((weatherBody.innerHTML.match(/class="wx-day-row/g) || []).length, 7);
+
+  // CSS rules prevent tall-monitor vertical void stretching
+  const css = readText(path.join(STATIC_ROOT, 'web/style.css'));
+  assert.match(css, /\.charts-view\.out-split\s*\{[^}]*align-items:\s*start/s);
+  assert.match(css, /\.wx-body\s*\{[^}]*justify-content:\s*flex-start/s);
+  assert.match(css, /\.charts-grid\.out-stacked\s+\.out-chart-card\[data-out-card="out"\]/);
+  assert.match(css, /\.charts-grid\.out-stacked\s+\.out-chart-card\[data-out-card="wind"\]/);
+});

@@ -102,6 +102,8 @@
     outChartKey: null,
     outChartSeq: 0,
     outChartHoverX: null,
+    outChartHoverCard: null,
+    outChartsStacked: false,
     outChartLoading: false,
     indoorChartData: null,
     indoorChartKey: null,
@@ -1490,21 +1492,42 @@
     return mm >= 10 ? `${Math.round(mm)}mm` : `${mm.toFixed(1)}mm`;
   }
 
+  function isDesktopStackedWeather() {
+    if (document.body?.classList?.contains('embed-android')) return false;
+    const w = window.innerWidth || 0;
+    const h = window.innerHeight || 0;
+    return w >= 900 && (h === 0 || h > 520);
+  }
+
+  function buildWxMetricsHtml(items, desktopTiles) {
+    if (!items.length) return '';
+    if (desktopTiles) {
+      return `<div class="wx-metrics-grid">${items.map(it => `
+        <div class="wx-metric-tile">
+          <span class="wx-metric-lbl">${it.label}</span>
+          <span class="wx-metric-val${it.valCls ? ` ${it.valCls}` : ''}">${it.valHtml}</span>
+        </div>`).join('')}</div>`;
+    }
+    return `<div class="wx-meta-line">${items.map(it => it.inlineHtml).join('<span class="wx-meta-sep">·</span>')}</div>`;
+  }
+
   function buildWeatherCardHtml(wx) {
     if (!wx || !wx.current) {
       return `<div class="wx-loading">Loading weather forecast…</div>`;
     }
     const c = wx.current;
     const allDaily = wx.daily || [];
-    const canExpand = allDaily.length > 5;
+    const desktopStacked = isDesktopStackedWeather();
+    const collapsedDayCount = desktopStacked ? 7 : 5;
+    const canExpand = allDaily.length > collapsedDayCount;
     const expanded = Boolean(state.weatherExpanded && canExpand);
     const selectedIdx = (state.weatherSelectedDayIdx >= 0 && state.weatherSelectedDayIdx < allDaily.length)
       ? state.weatherSelectedDayIdx
       : 0;
 
     let visibleStart = 0;
-    if (!expanded && allDaily.length > 5 && selectedIdx >= 5) {
-      visibleStart = Math.min(allDaily.length - 5, Math.max(0, selectedIdx - 2));
+    if (!expanded && allDaily.length > collapsedDayCount && selectedIdx >= collapsedDayCount) {
+      visibleStart = Math.min(allDaily.length - collapsedDayCount, Math.max(0, selectedIdx - 2));
     }
     let visibleEntries;
     if (expanded) {
@@ -1519,7 +1542,7 @@
       }
     } else {
       visibleEntries = allDaily
-        .slice(visibleStart, visibleStart + 5)
+        .slice(visibleStart, visibleStart + collapsedDayCount)
         .map((day, offset) => ({ day, origIdx: visibleStart + offset }));
     }
 
@@ -1596,18 +1619,40 @@
       if (selectedDay.rainProb != null) subParts.push(`Rain ${selectedDay.rainProb}%`);
       if (selectedDay.precipMm != null && selectedDay.precipMm >= 0.05) subParts.push(fmtWxPrecipMm(selectedDay.precipMm));
       if (selectedDay.sunrise) subParts.push(`Sunrise ${escapeHtml(selectedDay.sunrise)}`);
-      const metaParts = [];
+      const metricItems = [];
       if (selectedDay.ahGm3 != null) {
-        metaParts.push(`<span class="wx-meta-item">AH <strong class="${wxAhClass(selectedDay.ahGm3)}">${fmtWxAh(selectedDay.ahGm3)}</strong></span>`);
+        const ahCls = wxAhClass(selectedDay.ahGm3);
+        const ahTxt = fmtWxAh(selectedDay.ahGm3);
+        metricItems.push({
+          label: 'AH',
+          valCls: ahCls,
+          valHtml: `${ahTxt}/m³`,
+          inlineHtml: `<span class="wx-meta-item">AH <strong class="${ahCls}">${ahTxt}</strong></span>`
+        });
       }
       if (selectedDay.windMph != null) {
-        metaParts.push(`<span class="wx-meta-item wx-meta-wind">${windArrowSvg(selectedDay.windDirDeg, 11)} ${Math.round(selectedDay.windMph)} mph</span>`);
+        const wHtml = `${windArrowSvg(selectedDay.windDirDeg, 11)} ${Math.round(selectedDay.windMph)} mph`;
+        metricItems.push({
+          label: 'Wind',
+          valHtml: wHtml,
+          inlineHtml: `<span class="wx-meta-item wx-meta-wind">${wHtml}</span>`
+        });
       }
       if (selectedDay.uvMax != null) {
-        metaParts.push(`<span class="wx-meta-item">UV ${Math.round(selectedDay.uvMax)}</span>`);
+        const uv = Math.round(selectedDay.uvMax);
+        metricItems.push({
+          label: 'UV',
+          valHtml: `${uv}`,
+          inlineHtml: `<span class="wx-meta-item">UV ${uv}</span>`
+        });
       }
       if (selectedDay.sunset) {
-        metaParts.push(`<span class="wx-meta-item">Sunset ${escapeHtml(selectedDay.sunset)}</span>`);
+        const ss = escapeHtml(selectedDay.sunset);
+        metricItems.push({
+          label: 'Sunset',
+          valHtml: ss,
+          inlineHtml: `<span class="wx-meta-item">Sunset ${ss}</span>`
+        });
       }
       heroHtml = `
         <div class="wx-hero">
@@ -1625,7 +1670,7 @@
               <div class="wx-hero-sub">${subParts.join(' · ')}</div>
             </div>
           </div>
-          <div class="wx-meta-line">${metaParts.join('<span class="wx-meta-sep">·</span>')}</div>
+          ${buildWxMetricsHtml(metricItems, desktopStacked)}
         </div>
       `;
       hourlySlots = (selectedDay.hourly && selectedDay.hourly.length > 0) ? selectedDay.hourly : (wx.hourly || []);
@@ -1635,18 +1680,40 @@
       const hiStr = fmtWxTemp(c.todayHighC);
       const loStr = fmtWxTemp(c.todayLowC);
 
-      const metaParts = [];
+      const metricItems = [];
       if (c.ahGm3 != null) {
-        metaParts.push(`<span class="wx-meta-item">AH <strong class="${wxAhClass(c.ahGm3)}">${fmtWxAh(c.ahGm3)}</strong></span>`);
+        const ahCls = wxAhClass(c.ahGm3);
+        const ahTxt = fmtWxAh(c.ahGm3);
+        metricItems.push({
+          label: 'AH',
+          valCls: ahCls,
+          valHtml: `${ahTxt}/m³`,
+          inlineHtml: `<span class="wx-meta-item">AH <strong class="${ahCls}">${ahTxt}</strong></span>`
+        });
       }
       if (c.windMph != null) {
-        metaParts.push(`<span class="wx-meta-item wx-meta-wind">${windArrowSvg(c.windDirDeg, 11)} ${Math.round(c.windMph)} mph</span>`);
+        const wHtml = `${windArrowSvg(c.windDirDeg, 11)} ${Math.round(c.windMph)} mph`;
+        metricItems.push({
+          label: 'Wind',
+          valHtml: wHtml,
+          inlineHtml: `<span class="wx-meta-item wx-meta-wind">${wHtml}</span>`
+        });
       }
       if (c.uvMax != null) {
-        metaParts.push(`<span class="wx-meta-item">UV ${Math.round(c.uvMax)}</span>`);
+        const uv = Math.round(c.uvMax);
+        metricItems.push({
+          label: 'UV',
+          valHtml: `${uv}`,
+          inlineHtml: `<span class="wx-meta-item">UV ${uv}</span>`
+        });
       }
       if (c.sunset) {
-        metaParts.push(`<span class="wx-meta-item">Sunset ${escapeHtml(c.sunset)}</span>`);
+        const ss = escapeHtml(c.sunset);
+        metricItems.push({
+          label: 'Sunset',
+          valHtml: ss,
+          inlineHtml: `<span class="wx-meta-item">Sunset ${ss}</span>`
+        });
       }
       heroHtml = `
         <div class="wx-hero">
@@ -1658,7 +1725,7 @@
               <div class="wx-hero-sub">Feels ${feelsStr} · H ${hiStr} L ${loStr}</div>
             </div>
           </div>
-          <div class="wx-meta-line">${metaParts.join('<span class="wx-meta-sep">·</span>')}</div>
+          ${buildWxMetricsHtml(metricItems, desktopStacked)}
         </div>
       `;
       hourlySlots = wx.hourly || [];
@@ -1682,6 +1749,20 @@
       : (canExpand
         ? `<button type="button" class="wx-expand-btn" data-wx-toggle="1">${allDaily.length}-day forecast ▾</button>`
         : '');
+
+    if (desktopStacked) {
+      return `
+        ${heroHtml}
+        <div class="wx-hourly wx-hourly-framed">${hourlyHtml}</div>
+        <div class="wx-daily-wrap">
+          <div class="wx-col-hdr">
+            <span>Day</span><span></span><span>mm</span><span>Lo</span><span></span><span>Hi</span><span>AH</span><span>Wind</span>
+          </div>
+          <div class="wx-daily">${dailyHtml}</div>
+        </div>
+        ${toggleBtn}
+      `;
+    }
 
     return `
       ${heroHtml}
@@ -1757,10 +1838,13 @@
   function syncChartButtons() {
     const currentRange = activeChartRange();
     const isWeatherPage = isOutdoorChartMode();
+    const stackedDesktop = isWeatherPage && isDesktopStackedWeather();
     document.querySelectorAll('[data-chart-mode]').forEach(btn => {
       const m = btn.getAttribute('data-chart-mode');
-      btn.classList.toggle('active', m === state.chartMode);
-      const visible = isWeatherPage ? isOutdoorChartMode(m) : (m !== 'out-wind');
+      btn.classList.toggle('active', stackedDesktop ? m === 'out' : m === state.chartMode);
+      const visible = isWeatherPage
+        ? (stackedDesktop ? m === 'out' : isOutdoorChartMode(m))
+        : (m !== 'out-wind');
       btn.classList.toggle('hidden', !visible);
     });
     if (el.chartRangeBtn) {
@@ -1798,8 +1882,8 @@
     }
   }
 
-  function mountOutdoorChartShell() {
-    const isWind = state.chartMode === 'out-wind';
+  function buildOutdoorChartCardHtml(cardKind) {
+    const isWind = cardKind === 'wind';
     const unitLbl = state.useFahrenheit ? '°F' : '°C';
     const legendHtml = isWind
       ? `<span class="out-leg-item"><i class="out-leg-dot wind"></i><span>Wind (mph)</span></span>
@@ -1808,8 +1892,8 @@
          <span class="out-leg-item"><i class="out-leg-dot ah"></i><span>AH (g/m³)</span></span>
          <span class="out-leg-item"><i class="out-leg-bar"></i><span>Precip (mm/h)</span></span>
          <span class="out-leg-item"><i class="out-leg-dash"></i><span>Forecast</span></span>`;
-    el.chartsGrid.innerHTML = `
-      <div class="out-chart-card">
+    return `
+      <div class="out-chart-card" data-out-card="${cardKind}">
         <div class="out-chart-hdr">
           <div class="out-chart-title">${isWind ? 'Outdoor · Wind' : 'Outdoor · Temp, AH &amp; Precip'}</div>
           <div class="out-chart-legend">${legendHtml}</div>
@@ -1821,24 +1905,43 @@
         </div>
       </div>
     `;
-    const canvas = el.chartsGrid.querySelector?.('.out-chart-canvas');
-    if (canvas && typeof canvas.addEventListener === 'function') {
-      const onMove = (ev) => {
-        const rect = canvas.getBoundingClientRect();
-        if (!rect || rect.width <= 0) return;
-        const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
-        state.outChartHoverX = clientX - rect.left;
-        drawOutdoorChart();
-      };
-      const onLeave = () => {
-        state.outChartHoverX = null;
-        drawOutdoorChart();
-      };
-      canvas.addEventListener('pointermove', onMove);
-      canvas.addEventListener('pointerleave', onLeave);
-      canvas.addEventListener('touchstart', onMove, { passive: true });
-      canvas.addEventListener('touchmove', onMove, { passive: true });
-      canvas.addEventListener('touchend', onLeave);
+  }
+
+  function mountOutdoorChartShell() {
+    const stacked = isDesktopStackedWeather();
+    state.outChartsStacked = stacked;
+    el.chartsGrid.classList.toggle('out-stacked', stacked);
+    if (stacked) {
+      el.chartsGrid.innerHTML = buildOutdoorChartCardHtml('out') + buildOutdoorChartCardHtml('wind');
+    } else {
+      el.chartsGrid.innerHTML = buildOutdoorChartCardHtml(state.chartMode === 'out-wind' ? 'wind' : 'out');
+    }
+    const cards = el.chartsGrid.querySelectorAll
+      ? Array.from(el.chartsGrid.querySelectorAll('.out-chart-card'))
+      : [];
+    for (const card of cards) {
+      const cardKind = card.getAttribute('data-out-card') || 'out';
+      const canvas = card.querySelector?.('.out-chart-canvas');
+      if (canvas && typeof canvas.addEventListener === 'function') {
+        const onMove = (ev) => {
+          const rect = canvas.getBoundingClientRect();
+          if (!rect || rect.width <= 0) return;
+          const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
+          state.outChartHoverX = clientX - rect.left;
+          state.outChartHoverCard = cardKind;
+          drawOutdoorChart();
+        };
+        const onLeave = () => {
+          state.outChartHoverX = null;
+          state.outChartHoverCard = null;
+          drawOutdoorChart();
+        };
+        canvas.addEventListener('pointermove', onMove);
+        canvas.addEventListener('pointerleave', onLeave);
+        canvas.addEventListener('touchstart', onMove, { passive: true });
+        canvas.addEventListener('touchmove', onMove, { passive: true });
+        canvas.addEventListener('touchend', onLeave);
+      }
     }
   }
 
@@ -1861,10 +1964,14 @@
     }
     const seq = ++state.outChartSeq;
     state.outChartLoading = true;
-    const emptyEl = el.chartsGrid.querySelector?.('.out-chart-empty');
-    if (emptyEl && (!state.outChartData || force)) {
-      emptyEl.textContent = 'Loading outdoor history & forecast…';
-      emptyEl.classList.remove('hidden');
+    const emptyEls = el.chartsGrid.querySelectorAll
+      ? Array.from(el.chartsGrid.querySelectorAll('.out-chart-empty'))
+      : (el.chartsGrid.querySelector?.('.out-chart-empty') ? [el.chartsGrid.querySelector('.out-chart-empty')] : []);
+    if (emptyEls.length && (!state.outChartData || force)) {
+      emptyEls.forEach(emptyEl => {
+        emptyEl.textContent = 'Loading outdoor history & forecast…';
+        emptyEl.classList.remove('hidden');
+      });
     }
     try {
       const resp = await fetch(`../panel/weather/chart?${queryKey}`, { cache: 'no-store' });
@@ -1877,9 +1984,11 @@
     } catch (_) {
       if (seq !== state.outChartSeq) return;
       state.outChartLoading = false;
-      if (!state.outChartData && emptyEl) {
-        emptyEl.textContent = 'Unable to load outdoor chart';
-        emptyEl.classList.remove('hidden');
+      if (!state.outChartData && emptyEls.length) {
+        emptyEls.forEach(emptyEl => {
+          emptyEl.textContent = 'Unable to load outdoor chart';
+          emptyEl.classList.remove('hidden');
+        });
       }
     }
   }
@@ -1900,14 +2009,29 @@
 
   function drawOutdoorChart() {
     if (state.activeTab !== 'charts' || !isOutdoorChartMode()) return;
-    const isWindMode = state.chartMode === 'out-wind';
+    const cards = el.chartsGrid.querySelectorAll
+      ? Array.from(el.chartsGrid.querySelectorAll('.out-chart-card'))
+      : [];
+    if (cards.length > 0) {
+      for (const card of cards) {
+        const cardKind = card.getAttribute('data-out-card') || (state.chartMode === 'out-wind' ? 'wind' : 'out');
+        const isWindMode = cardKind === 'wind';
+        const showTooltip = !state.outChartsStacked || state.outChartHoverCard === cardKind;
+        drawSingleOutdoorChart(card, isWindMode, showTooltip);
+      }
+    } else {
+      drawSingleOutdoorChart(el.chartsGrid, state.chartMode === 'out-wind', true);
+    }
+  }
+
+  function drawSingleOutdoorChart(rootEl, isWindMode, showTooltip) {
     const data = state.outChartData;
-    const titleEl = el.chartsGrid.querySelector?.('.out-chart-title');
-    const legTempEl = el.chartsGrid.querySelector?.('.out-leg-temp');
-    const emptyEl = el.chartsGrid.querySelector?.('.out-chart-empty');
-    const tooltipEl = el.chartsGrid.querySelector?.('.out-chart-tooltip');
-    const canvas = el.chartsGrid.querySelector?.('.out-chart-canvas');
-    const stage = el.chartsGrid.querySelector?.('.out-chart-stage');
+    const titleEl = rootEl.querySelector?.('.out-chart-title');
+    const legTempEl = rootEl.querySelector?.('.out-leg-temp');
+    const emptyEl = rootEl.querySelector?.('.out-chart-empty');
+    const tooltipEl = rootEl.querySelector?.('.out-chart-tooltip');
+    const canvas = rootEl.querySelector?.('.out-chart-canvas');
+    const stage = rootEl.querySelector?.('.out-chart-stage');
     const unitLbl = state.useFahrenheit ? '°F' : '°C';
     if (legTempEl) legTempEl.textContent = `Temp (${unitLbl})`;
     if (!data) return;
@@ -2275,7 +2399,7 @@
       }
       ctx.restore();
 
-      if (tooltipEl) {
+      if (tooltipEl && showTooltip) {
         const tag = isFuture ? 'Forecast' : ((!isWindMode && data.pastSource === 'recorded') ? 'Recorded' : 'Historical');
         const rowsHtml = isWindMode
           ? `<div class="out-tt-row"><i class="out-leg-dot wind"></i><span>Wind</span><strong>${lPt ? `${lPt.v.toFixed(1)} mph` : '--'}</strong></div>`
@@ -2290,6 +2414,8 @@
         const placeLeft = cx > padL + plotW * 0.58;
         tooltipEl.style.left = placeLeft ? `${Math.max(8, cx - 165)}px` : `${Math.min(w - 170, cx + 10)}px`;
         tooltipEl.style.top = `${padT + 8}px`;
+      } else if (tooltipEl) {
+        tooltipEl.classList.add('hidden');
       }
     } else if (tooltipEl) {
       tooltipEl.classList.add('hidden');
@@ -2637,8 +2763,10 @@
       el.chartsView.classList.remove('out-split');
       el.weatherCard.classList.add('hidden');
       el.chartsGrid.innerHTML = '';
-      el.chartsGrid.classList.remove('single');
+      el.chartsGrid.classList.remove('single', 'out-stacked');
       state.outChartHoverX = null;
+      state.outChartHoverCard = null;
+      state.outChartsStacked = false;
       return;
     }
     const isOut = isOutdoorChartMode();
@@ -2650,6 +2778,7 @@
     el.chartsGrid.classList.toggle('single', isOut || panelIds.length === 1);
     if (isOut) {
       state.outChartHoverX = null;
+      state.outChartHoverCard = null;
       mountOutdoorChartShell();
       const bodyEl = el.weatherBody || el.weatherCard;
       if (forceReload || !bodyEl.innerHTML) {
@@ -2658,6 +2787,8 @@
       fetchWeatherForecast(forceReload);
       fetchOutdoorChart(forceReload);
     } else if (isIndoorChartMode()) {
+      el.chartsGrid.classList.remove('out-stacked');
+      state.outChartsStacked = false;
       mountIndoorChartShell();
       fetchIndoorChart(true);
       startIndoorPoll();
@@ -3342,6 +3473,13 @@
 
   window.addEventListener('resize', () => {
     if (state.activeTab === 'charts' && isOutdoorChartMode()) {
+      const wantStacked = isDesktopStackedWeather();
+      if (state.outChartsStacked !== wantStacked) {
+        if (wantStacked && state.chartMode === 'out-wind') state.chartMode = 'out';
+        syncChartButtons();
+        mountOutdoorChartShell();
+        renderWeatherCardContent();
+      }
       drawOutdoorChart();
     } else if (state.activeTab === 'charts' && isIndoorChartMode()) {
       drawIndoorChart();

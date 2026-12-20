@@ -1079,9 +1079,9 @@ html, body {
 
 .charts-view.out-split {
   display: grid;
-  grid-template-columns: minmax(340px, 43%) 1fr;
-  align-items: stretch;
-  gap: 12px;
+  grid-template-columns: minmax(360px, 430px) 1fr;
+  align-items: start;
+  gap: 16px;
 }
 
 .charts-main {
@@ -1260,8 +1260,24 @@ html, body {
 
 .charts-view.out-split .charts-grid.single .chart-frame-wrap,
 .charts-view.out-split .charts-grid.single .out-chart-card {
-  height: 100%;
-  min-height: 420px;
+  height: clamp(360px, 60vh, 520px);
+  min-height: 360px;
+}
+
+.charts-view.out-split .charts-grid.out-stacked {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.charts-view.out-split .charts-grid.out-stacked .out-chart-card[data-out-card="out"] {
+  height: clamp(350px, 44vh, 430px);
+  min-height: 340px;
+}
+
+.charts-view.out-split .charts-grid.out-stacked .out-chart-card[data-out-card="wind"] {
+  height: clamp(200px, 24vh, 250px);
+  min-height: 195px;
 }
 
 .chart-frame {
@@ -1444,31 +1460,32 @@ html, body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
-  padding: 12px 14px 11px;
+  padding: 14px 15px 13px;
   display: flex;
   flex-direction: column;
+  align-self: start;
   position: relative;
   overflow: visible;
-  gap: 8px;
+  gap: 12px;
 }
 
 .weather-card.expanded {
-  padding: 8px 11px 8px;
-  gap: 4px;
+  padding: 10px 12px 10px;
+  gap: 6px;
 }
 
 .wx-body {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
+  justify-content: flex-start;
+  gap: 12px;
   overflow: hidden;
 }
 
 .weather-card.expanded .wx-body {
-  gap: 3px;
+  gap: 4px;
 }
 
 .weather-card.expanded .wx-search-wrap {
@@ -1846,11 +1863,62 @@ html, body {
   flex-shrink: 0;
 }
 
+.wx-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.wx-metric-tile {
+  background: var(--surface-elev);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wx-metric-lbl {
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.wx-metric-val {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .wx-hourly {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: 4px;
   text-align: center;
+}
+
+.wx-hourly-framed {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(35, 44, 64, 0.85);
+  border-radius: 12px;
+  padding: 8px 6px;
+}
+
+.wx-daily-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .wx-hour-col {
