@@ -168,8 +168,9 @@ function buildSampleWeather() {
   const daily = [];
   for (let i = 0; i < 16; i++) {
     const day = 18 + i;
+    const dateIso = new Date(Date.UTC(2026, 11, 18 + i)).toISOString().slice(0, 10);
     daily.push({
-      dateIso: `2026-12-${String((day % 28) + 1).padStart(2, '0')}`,
+      dateIso,
       dayLabel: i === 0 ? 'Today' : `Day ${day}`,
       fullDayLabel: i === 0 ? 'Friday, Dec 18' : `Weekday, Dec ${day}`,
       weatherCode: 2,
@@ -796,5 +797,71 @@ for (const [name, htmlPath, jsPath] of [
     await flatApp.flushMicrotasks();
     assert.ok(flatApp.elementsById.get('acHystIndicator').className.includes('dir-flat'), `${name}: AC FLAT should render dir-flat`);
     assert.ok(flatApp.elementsById.get('dehHystIndicator').className.includes('dir-flat'), `${name}: DEH FLAT should render dir-flat`);
+  });
+
+  test(`${name}: Bolzano trip button opens Dec 25 – Jan 4 filtered weather, preserves 16-day chart, and toggles cleanly`, async () => {
+    const app = bootFrontend({ htmlPath, jsPath });
+    await app.flushMicrotasks();
+
+    const tripBtn = app.elementsById.get('tripBtn');
+    const chartsView = app.elementsById.get('chartsView');
+    const controlsView = app.elementsById.get('controlsView');
+    const weatherCard = app.elementsById.get('weatherCard');
+    const weatherBody = app.elementsById.get('weatherBody');
+
+    assert.ok(tripBtn, `${name}: #tripBtn must exist`);
+    assert.equal(tripBtn.classList.contains('trip-active'), false);
+
+    // Click #tripBtn -> opens Bolzano trip view
+    tripBtn.dispatch('click');
+    await app.flushMicrotasks();
+
+    assert.equal(tripBtn.classList.contains('trip-active'), true, `${name}: #tripBtn should be active in trip mode`);
+    assert.equal(chartsView.classList.contains('hidden'), false);
+    assert.equal(controlsView.classList.contains('hidden'), true);
+    assert.equal(weatherCard.classList.contains('expanded'), true);
+
+    const wxFetch = app.fetchCalls.find(c => c.url.includes('weather?') && c.url.includes('lat=46.4983'));
+    assert.ok(wxFetch, `${name}: should fetch Bolzano weather forecast`);
+    const chartFetch = app.fetchCalls.find(c => c.url.includes('weather/chart?') && c.url.includes('forecastDays=16') && c.url.includes('lat=46.4983'));
+    assert.ok(chartFetch, `${name}: should fetch 16-day Bolzano weather chart`);
+
+    assert.match(weatherBody.innerHTML, /BOLZANO, IT · DEC 25 – JAN 4/);
+    // Should exclude Dec 18..Dec 24 (origIdx 0..6) and include Dec 25..Jan 2 (origIdx 7..15)
+    assert.doesNotMatch(weatherBody.innerHTML, /data-wx-day="0"/);
+    assert.doesNotMatch(weatherBody.innerHTML, /data-wx-day="6"/);
+    assert.match(weatherBody.innerHTML, /data-wx-day="7"/);
+    assert.match(weatherBody.innerHTML, /data-wx-day="15"/);
+    assert.match(weatherBody.innerHTML, /data-wx-trip-all="1"/);
+
+    // Tapping a trip day (origIdx 7 = Dec 25) opens hourly detail with ← Trip days button
+    const prevChartFetches = app.fetchCalls.filter(c => c.url.includes('weather/chart?')).length;
+    weatherCard.dispatch('click', {
+      target: { closest: (sel) => sel === '[data-wx-day]' ? { getAttribute: () => '7' } : null }
+    });
+    await app.flushMicrotasks();
+    assert.equal(weatherCard.classList.contains('expanded'), false);
+    assert.match(weatherBody.innerHTML, /← Trip days/);
+    assert.match(weatherBody.innerHTML, /data-wx-trip-back="1"/);
+    assert.equal(
+      app.fetchCalls.filter(c => c.url.includes('weather/chart?')).length,
+      prevChartFetches,
+      `${name}: inspecting a trip day should keep the 16-day chart without refetching 5-day chart`
+    );
+
+    // Clicking ← Trip days returns to Dec 25 – Jan 4 list
+    weatherCard.dispatch('click', {
+      target: { closest: (sel) => sel === '[data-wx-trip-back]' ? {} : null }
+    });
+    await app.flushMicrotasks();
+    assert.equal(weatherCard.classList.contains('expanded'), true);
+    assert.match(weatherBody.innerHTML, /BOLZANO, IT · DEC 25 – JAN 4/);
+
+    // Clicking #tripBtn again closes trip view back to controls
+    tripBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(tripBtn.classList.contains('trip-active'), false);
+    assert.equal(chartsView.classList.contains('hidden'), true);
+    assert.equal(controlsView.classList.contains('hidden'), false);
   });
 }

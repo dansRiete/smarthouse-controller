@@ -411,6 +411,38 @@ html, body {
   display: none;
 }
 
+.wx-trip-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(56, 189, 248, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 9px;
+  padding: 4px 8px;
+  flex-shrink: 0;
+}
+
+.wx-trip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--cyan);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wx-trip-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .weather-card.expanded .wx-loc-bar {
   min-height: 24px;
   padding: 2px 8px;
@@ -2485,6 +2517,25 @@ body.embed-desktop .wx-expand-btn {
   justify-content: center;
   width: 34px;
   padding: 0;
+}
+
+.icon-btn-trip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.icon-btn-trip.trip-active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: var(--cyan);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.24);
 }
 
 .icon-btn-lamp {
