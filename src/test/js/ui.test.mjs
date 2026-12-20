@@ -222,8 +222,8 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
   }
 
   // Build chart mode buttons from data-chart-mode in HTML
-  const chartModeBtns = ['temp', 'ah', 'co2', 'out'].map(
-    m => new FakeElement('button', '', 'seg-btn', { 'data-chart-mode': m })
+  const chartModeBtns = ['temp', 'ah', 'co2', 'out', 'out-wind'].map(
+    m => new FakeElement('button', '', m === 'out-wind' ? 'seg-btn hidden' : 'seg-btn', { 'data-chart-mode': m })
   );
   const lockDurBtns = [10, 30, 60, 360].map(
     m => new FakeElement('button', '', 'modal-btn', { 'data-lock-mins': String(m) })
@@ -288,7 +288,11 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
           pastTemp: [{ t: nowMs - 3600000, v: isRemote ? 2.5 : 21.0 }],
           pastAh: [{ t: nowMs - 3600000, v: isRemote ? 4.8 : 11.2 }],
           futureTemp: [{ t: nowMs + 3600000, v: isRemote ? 4.0 : 23.0 }],
-          futureAh: [{ t: nowMs + 3600000, v: isRemote ? 5.2 : 12.1 }]
+          futureAh: [{ t: nowMs + 3600000, v: isRemote ? 5.2 : 12.1 }],
+          pastWind: [{ t: nowMs - 3600000, v: 9.5 }],
+          pastPrecip: [{ t: nowMs - 3600000, v: 0.4 }],
+          futureWind: [{ t: nowMs + 3600000, v: 14.2 }],
+          futurePrecip: [{ t: nowMs + 3600000, v: 2.6 }]
         })
       };
     }
@@ -526,12 +530,27 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
     assert.match(weatherBody.innerHTML, /wx-wind-arrow/);
     assert.match(weatherBody.innerHTML, /wx-day-ah/);
 
-    // Weather page shows ONLY the Out tab (Temp, Humidity, CO2 hidden)
+    // Weather page shows ONLY Out and Wind / Rain tabs (Temp, Humidity, CO2 hidden)
     for (const btn of app.chartModeBtns) {
       const m = btn.getAttribute('data-chart-mode');
-      assert.equal(btn.classList.contains('hidden'), m !== 'out', `${name}: only Out tab should be visible on weather page (got ${m})`);
+      const expectedHidden = m !== 'out' && m !== 'out-wind';
+      assert.equal(btn.classList.contains('hidden'), expectedHidden, `${name}: only Out and Wind/Rain tabs should be visible on weather page (got ${m})`);
     }
     assert.ok(app.fetchCalls.some(c => c.url.includes('weather/chart?') && c.url.includes('forecastDays=5')), 'Initial weather page should fetch 5-day outdoor chart');
+
+    // Switch to Wind / Rain tab -> renders Wind & Precip legend without extra network fetch
+    const chartCallsBeforeWind = app.fetchCalls.filter(c => c.url.includes('weather/chart?')).length;
+    const windBtn = app.chartModeBtns.find(b => b.getAttribute('data-chart-mode') === 'out-wind');
+    windBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(chartsView.classList.contains('out-split'), true, 'Weather sidebar must remain open on Wind/Rain tab');
+    assert.match(app.elementsById.get('chartsGrid').innerHTML, /Wind \(mph\)/);
+    assert.match(app.elementsById.get('chartsGrid').innerHTML, /Precip \(mm\/h\)/);
+    assert.equal(
+      app.fetchCalls.filter(c => c.url.includes('weather/chart?')).length,
+      chartCallsBeforeWind,
+      'Switching between Out and Wind/Rain should reuse cached chart data'
+    );
 
     // Verify all 8 range options are in dropdown
     for (const r of ['1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']) {
@@ -694,9 +713,14 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
   });
 }
 
-test('panel: no 30-second auto-return timer is scheduled when opening charts', async () => {
+test('panel: no 30-second auto-return timer on charts and no 10-second Celsius auto-revert timer', async () => {
   const app = bootFrontend({ htmlPath: PANEL_HTML_PATH, jsPath: PANEL_JS_PATH });
   await app.flushMicrotasks();
+
+  app.elementsById.get('unitToggleBtn').dispatch('click');
+  const has10sRevert = app.scheduledTimeouts.some(t => !t.cleared && t.ms === 10000);
+  assert.equal(has10sRevert, false, 'Panel should not auto-revert from °C back to °F');
+  assert.equal(app.elementsById.get('unitToggleBtn').textContent, '°F');
 
   app.elementsById.get('outdoorBadge').dispatch('click');
   await app.flushMicrotasks();

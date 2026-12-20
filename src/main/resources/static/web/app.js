@@ -33,7 +33,8 @@
     temp: [1],
     ah: [2],
     co2: [3],
-    out: [12]
+    out: [12],
+    'out-wind': [12]
   };
   const DEFAULT_REF_TEMP_C = 23.5;
   const DEH_AH_REVEAL_MS = 5000;
@@ -97,6 +98,7 @@
     recStartedAt: 0,
     recTimerInterval: null,
     outChartData: null,
+    outChartKey: null,
     outChartSeq: 0,
     outChartHoverX: null,
     outChartLoading: false
@@ -1406,7 +1408,7 @@
     closeWeatherSearchMenu();
     renderWeatherCardContent();
     fetchWeatherForecast(true);
-    if (state.activeTab === 'charts' && state.chartMode === 'out') {
+    if (state.activeTab === 'charts' && isOutdoorChartMode()) {
       fetchOutdoorChart(true);
     }
     auditUiAction('weather.location', 'WEATHER', {
@@ -1429,7 +1431,7 @@
     if (!silent) {
       renderWeatherCardContent();
       fetchWeatherForecast(false);
-      if (state.activeTab === 'charts' && state.chartMode === 'out') {
+      if (state.activeTab === 'charts' && isOutdoorChartMode()) {
         fetchOutdoorChart(true);
       }
       if (wasRemote) {
@@ -1664,8 +1666,12 @@
     return `http://${host}:${GRAFANA_PORT}${GRAFANA_PANEL_PATH}?${params.toString()}`;
   }
 
+  function isOutdoorChartMode(mode = state.chartMode) {
+    return mode === 'out' || mode === 'out-wind';
+  }
+
   function activeChartRange() {
-    return state.chartMode === 'out' ? state.outChartRange : state.chartRange;
+    return isOutdoorChartMode() ? state.outChartRange : state.chartRange;
   }
 
   function closeRangeMenu() {
@@ -1682,11 +1688,12 @@
 
   function syncChartButtons() {
     const currentRange = activeChartRange();
-    const isWeatherPage = state.chartMode === 'out';
+    const isWeatherPage = isOutdoorChartMode();
     document.querySelectorAll('[data-chart-mode]').forEach(btn => {
       const m = btn.getAttribute('data-chart-mode');
       btn.classList.toggle('active', m === state.chartMode);
-      btn.classList.toggle('hidden', isWeatherPage && m !== 'out');
+      const visible = isWeatherPage ? isOutdoorChartMode(m) : (m !== 'out-wind');
+      btn.classList.toggle('hidden', !visible);
     });
     if (el.chartRangeBtn) {
       el.chartRangeBtn.textContent = currentRange;
@@ -1724,16 +1731,20 @@
   }
 
   function mountOutdoorChartShell() {
+    const isWind = state.chartMode === 'out-wind';
     const unitLbl = state.useFahrenheit ? '°F' : '°C';
+    const legendHtml = isWind
+      ? `<span class="out-leg-item"><i class="out-leg-dot wind"></i><span>Wind (mph)</span></span>
+         <span class="out-leg-item"><i class="out-leg-bar"></i><span>Precip (mm/h)</span></span>
+         <span class="out-leg-item"><i class="out-leg-dash"></i><span>Forecast</span></span>`
+      : `<span class="out-leg-item"><i class="out-leg-dot temp"></i><span class="out-leg-temp">Temp (${unitLbl})</span></span>
+         <span class="out-leg-item"><i class="out-leg-dot ah"></i><span>AH (g/m³)</span></span>
+         <span class="out-leg-item"><i class="out-leg-dash"></i><span>Forecast</span></span>`;
     el.chartsGrid.innerHTML = `
       <div class="out-chart-card">
         <div class="out-chart-hdr">
-          <div class="out-chart-title">Outdoor · Temp &amp; AH</div>
-          <div class="out-chart-legend">
-            <span class="out-leg-item"><i class="out-leg-dot temp"></i><span class="out-leg-temp">Temp (${unitLbl})</span></span>
-            <span class="out-leg-item"><i class="out-leg-dot ah"></i><span>AH (g/m³)</span></span>
-            <span class="out-leg-item"><i class="out-leg-dash"></i><span>Forecast</span></span>
-          </div>
+          <div class="out-chart-title">${isWind ? 'Outdoor · Wind &amp; Precip' : 'Outdoor · Temp &amp; AH'}</div>
+          <div class="out-chart-legend">${legendHtml}</div>
         </div>
         <div class="out-chart-stage">
           <canvas class="out-chart-canvas"></canvas>
@@ -1764,8 +1775,7 @@
   }
 
   async function fetchOutdoorChart(force = false) {
-    if (state.activeTab !== 'charts' || state.chartMode !== 'out') return;
-    const seq = ++state.outChartSeq;
+    if (state.activeTab !== 'charts' || !isOutdoorChartMode()) return;
     const range = activeChartRange();
     const forecastDays = state.weatherExpanded ? 16 : 5;
     const loc = state.weatherLocation;
@@ -1776,6 +1786,12 @@
       if (loc.timezone) qs.set('tz', loc.timezone);
       if (loc.displayName) qs.set('name', loc.displayName);
     }
+    const queryKey = qs.toString();
+    if (!force && state.outChartData && state.outChartKey === queryKey) {
+      drawOutdoorChart();
+      return;
+    }
+    const seq = ++state.outChartSeq;
     state.outChartLoading = true;
     const emptyEl = el.chartsGrid.querySelector?.('.out-chart-empty');
     if (emptyEl && (!state.outChartData || force)) {
@@ -1783,10 +1799,11 @@
       emptyEl.classList.remove('hidden');
     }
     try {
-      const resp = await fetch(`../panel/weather/chart?${qs.toString()}`, { cache: 'no-store' });
+      const resp = await fetch(`../panel/weather/chart?${queryKey}`, { cache: 'no-store' });
       if (seq !== state.outChartSeq) return;
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       state.outChartData = await resp.json();
+      state.outChartKey = queryKey;
       state.outChartLoading = false;
       drawOutdoorChart();
     } catch (_) {
@@ -1814,7 +1831,8 @@
   }
 
   function drawOutdoorChart() {
-    if (state.activeTab !== 'charts' || state.chartMode !== 'out') return;
+    if (state.activeTab !== 'charts' || !isOutdoorChartMode()) return;
+    const isWindMode = state.chartMode === 'out-wind';
     const data = state.outChartData;
     const titleEl = el.chartsGrid.querySelector?.('.out-chart-title');
     const legTempEl = el.chartsGrid.querySelector?.('.out-leg-temp');
@@ -1826,15 +1844,19 @@
     if (legTempEl) legTempEl.textContent = `Temp (${unitLbl})`;
     if (!data) return;
     if (titleEl) {
-      const srcTag = data.pastSource === 'recorded' ? 'Recorded' : 'Historical';
-      titleEl.textContent = `${data.locationName || 'Outdoor'} · ${srcTag} + ${data.forecastDays || 5}d`;
+      if (isWindMode) {
+        titleEl.textContent = `${data.locationName || 'Outdoor'} · Wind & Precip (+${data.forecastDays || 5}d)`;
+      } else {
+        const srcTag = data.pastSource === 'recorded' ? 'Recorded' : 'Historical';
+        titleEl.textContent = `${data.locationName || 'Outdoor'} · ${srcTag} + ${data.forecastDays || 5}d`;
+      }
     }
 
-    const pastTemp = data.pastTemp || [];
-    const pastAh = data.pastAh || [];
-    const futureTemp = data.futureTemp || [];
-    const futureAh = data.futureAh || [];
-    const hasAny = pastTemp.length || pastAh.length || futureTemp.length || futureAh.length;
+    const pastLeft = isWindMode ? (data.pastWind || []) : (data.pastTemp || []);
+    const pastRight = isWindMode ? (data.pastPrecip || []) : (data.pastAh || []);
+    const futureLeft = isWindMode ? (data.futureWind || []) : (data.futureTemp || []);
+    const futureRight = isWindMode ? (data.futurePrecip || []) : (data.futureAh || []);
+    const hasAny = pastLeft.length || pastRight.length || futureLeft.length || futureRight.length;
     if (emptyEl) {
       if (!hasAny) {
         emptyEl.textContent = 'No weather data available';
@@ -1859,8 +1881,8 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const padL = 44;
-    const padR = 40;
+    const padL = isWindMode ? 48 : 44;
+    const padR = isWindMode ? 44 : 40;
     const padT = 26;
     const padB = 26;
     const plotW = Math.max(60, w - padL - padR);
@@ -1886,23 +1908,35 @@
     };
 
     const dispTemp = (c) => (state.useFahrenheit ? cToF(c) : c);
-    const allTemps = [...pastTemp, ...futureTemp].map(p => dispTemp(p.v)).filter(Number.isFinite);
-    const allAhs = [...pastAh, ...futureAh].map(p => p.v).filter(Number.isFinite);
+    const mappedPastL = isWindMode ? pastLeft : pastLeft.map(p => ({ t: p.t, v: dispTemp(p.v) }));
+    const mappedFutL = isWindMode ? futureLeft : futureLeft.map(p => ({ t: p.t, v: dispTemp(p.v) }));
+    const allLeft = [...mappedPastL, ...mappedFutL].map(p => p.v).filter(Number.isFinite);
+    const allRight = [...pastRight, ...futureRight].map(p => p.v).filter(Number.isFinite);
 
-    let tMin = allTemps.length ? Math.min(...allTemps) : (state.useFahrenheit ? 50 : 10);
-    let tMax = allTemps.length ? Math.max(...allTemps) : (state.useFahrenheit ? 85 : 30);
-    if (tMax - tMin < 2) { tMin -= 1; tMax += 1; }
-    const tPad = (tMax - tMin) * 0.12;
-    tMin -= tPad; tMax += tPad;
+    let lMin, lMax, rMin, rMax;
+    if (isWindMode) {
+      lMin = 0;
+      const wMax = allLeft.length ? Math.max(...allLeft) : 15;
+      lMax = Math.max(12, Math.ceil(wMax * 1.15 / 5) * 5);
+      rMin = 0;
+      const pMax = allRight.length ? Math.max(...allRight) : 2;
+      rMax = Math.max(2, pMax * 1.2);
+    } else {
+      lMin = allLeft.length ? Math.min(...allLeft) : (state.useFahrenheit ? 50 : 10);
+      lMax = allLeft.length ? Math.max(...allLeft) : (state.useFahrenheit ? 85 : 30);
+      if (lMax - lMin < 2) { lMin -= 1; lMax += 1; }
+      const lPad = (lMax - lMin) * 0.12;
+      lMin -= lPad; lMax += lPad;
 
-    let aMin = allAhs.length ? Math.min(...allAhs) : 6;
-    let aMax = allAhs.length ? Math.max(...allAhs) : 20;
-    if (aMax - aMin < 2) { aMin = Math.max(0, aMin - 1); aMax += 1; }
-    const aPad = (aMax - aMin) * 0.12;
-    aMin = Math.max(0, aMin - aPad); aMax += aPad;
+      rMin = allRight.length ? Math.min(...allRight) : 6;
+      rMax = allRight.length ? Math.max(...allRight) : 20;
+      if (rMax - rMin < 2) { rMin = Math.max(0, rMin - 1); rMax += 1; }
+      const rPad = (rMax - rMin) * 0.12;
+      rMin = Math.max(0, rMin - rPad); rMax += rPad;
+    }
 
-    const yForTemp = (val) => padT + plotH - ((val - tMin) / Math.max(0.01, tMax - tMin)) * plotH;
-    const yForAh = (val) => padT + plotH - ((val - aMin) / Math.max(0.01, aMax - aMin)) * plotH;
+    const yForLeft = (val) => padT + plotH - ((val - lMin) / Math.max(0.01, lMax - lMin)) * plotH;
+    const yForRight = (val) => padT + plotH - ((val - rMin) / Math.max(0.01, rMax - rMin)) * plotH;
 
     ctx.fillStyle = 'rgba(56, 189, 248, 0.045)';
     ctx.fillRect(nowX, padT, padL + plotW - nowX, plotH);
@@ -1919,16 +1953,19 @@
       ctx.lineTo(padL + plotW, y);
       ctx.stroke();
 
-      const tv = tMin + f * (tMax - tMin);
-      ctx.fillStyle = '#f59e0b';
+      const lv = lMin + f * (lMax - lMin);
+      ctx.fillStyle = isWindMode ? '#2dd4bf' : '#f59e0b';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${Math.round(tv)}°`, padL - 6, y);
+      ctx.fillText(isWindMode ? `${Math.round(lv)}mph` : `${Math.round(lv)}°`, padL - 6, y);
 
-      const av = aMin + f * (aMax - aMin);
-      ctx.fillStyle = '#38bdf8';
+      const rv = rMin + f * (rMax - rMin);
+      ctx.fillStyle = isWindMode ? '#60a5fa' : '#38bdf8';
       ctx.textAlign = 'left';
-      ctx.fillText(`${av.toFixed(0)}g`, padL + plotW + 6, y);
+      const rTxt = isWindMode
+        ? (rMax >= 10 ? `${Math.round(rv)}mm` : `${rv.toFixed(1)}mm`)
+        : `${rv.toFixed(0)}g`;
+      ctx.fillText(rTxt, padL + plotW + 6, y);
     }
 
     ctx.fillStyle = '#94a3b8';
@@ -1982,12 +2019,40 @@
       ctx.restore();
     };
 
-    const mappedPastTemp = pastTemp.map(p => ({ t: p.t, v: dispTemp(p.v) }));
-    const mappedFutTemp = futureTemp.map(p => ({ t: p.t, v: dispTemp(p.v) }));
-    drawSeries(pastAh, yForAh, '#38bdf8', false, null);
-    drawSeries(futureAh, yForAh, '#38bdf8', true, pastAh.length ? pastAh[pastAh.length - 1] : null);
-    drawSeries(mappedPastTemp, yForTemp, '#f59e0b', false, null);
-    drawSeries(mappedFutTemp, yForTemp, '#f59e0b', true, mappedPastTemp.length ? mappedPastTemp[mappedPastTemp.length - 1] : null);
+    const drawPrecipBars = (pts, isFuture) => {
+      if (!pts || pts.length === 0) return;
+      const regionW = isFuture ? (padL + plotW - nowX) : (nowX - padL);
+      const barW = Math.max(2, Math.min(8, (regionW / Math.max(12, pts.length)) * 0.78));
+      const baseY = padT + plotH;
+      ctx.save();
+      ctx.fillStyle = isFuture ? 'rgba(96, 165, 250, 0.38)' : 'rgba(59, 130, 246, 0.72)';
+      ctx.strokeStyle = isFuture ? 'rgba(96, 165, 250, 0.85)' : 'rgba(96, 165, 250, 0.95)';
+      ctx.lineWidth = 0.8;
+      for (let i = 0; i < pts.length; i++) {
+        const v = pts[i].v;
+        if (!(v > 0.01)) continue;
+        const px = xForTime(pts[i].t);
+        const py = yForRight(v);
+        const bh = Math.max(2, baseY - py);
+        ctx.fillRect(px - barW / 2, baseY - bh, barW, bh);
+        if (isFuture && bh >= 3) {
+          ctx.strokeRect(px - barW / 2, baseY - bh, barW, bh);
+        }
+      }
+      ctx.restore();
+    };
+
+    if (isWindMode) {
+      drawPrecipBars(pastRight, false);
+      drawPrecipBars(futureRight, true);
+      drawSeries(mappedPastL, yForLeft, '#2dd4bf', false, null);
+      drawSeries(mappedFutL, yForLeft, '#2dd4bf', true, mappedPastL.length ? mappedPastL[mappedPastL.length - 1] : null);
+    } else {
+      drawSeries(pastRight, yForRight, '#38bdf8', false, null);
+      drawSeries(futureRight, yForRight, '#38bdf8', true, pastRight.length ? pastRight[pastRight.length - 1] : null);
+      drawSeries(mappedPastL, yForLeft, '#f59e0b', false, null);
+      drawSeries(mappedFutL, yForLeft, '#f59e0b', true, mappedPastL.length ? mappedPastL[mappedPastL.length - 1] : null);
+    }
 
     ctx.save();
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
@@ -2026,7 +2091,7 @@
     ctx.textBaseline = 'top';
     if (nowX - padL >= 72) {
       ctx.textAlign = 'right';
-      const beforeLbl = data.pastSource === 'recorded' ? 'Recorded' : 'Historical';
+      const beforeLbl = (!isWindMode && data.pastSource === 'recorded') ? 'Recorded' : 'Historical';
       ctx.fillText(beforeLbl, nowX - 6, padT + 2);
     }
     if (padL + plotW - nowX >= 72) {
@@ -2037,9 +2102,9 @@
     if (state.outChartHoverX != null && state.outChartHoverX >= padL && state.outChartHoverX <= padL + plotW) {
       const hoverT = timeForX(state.outChartHoverX);
       const isFuture = hoverT > nowMs;
-      const tPt = findNearestPoint(isFuture ? mappedFutTemp : mappedPastTemp, hoverT);
-      const aPt = findNearestPoint(isFuture ? futureAh : pastAh, hoverT);
-      const refT = tPt ? tPt.t : (aPt ? aPt.t : hoverT);
+      const lPt = findNearestPoint(isFuture ? mappedFutL : mappedPastL, hoverT);
+      const rPt = findNearestPoint(isFuture ? futureRight : pastRight, hoverT);
+      const refT = lPt ? lPt.t : (rPt ? rPt.t : hoverT);
       const cx = xForTime(refT);
 
       ctx.save();
@@ -2049,28 +2114,30 @@
       ctx.moveTo(cx, padT);
       ctx.lineTo(cx, padT + plotH);
       ctx.stroke();
-      if (tPt) {
-        ctx.fillStyle = '#f59e0b';
+      if (lPt) {
+        ctx.fillStyle = isWindMode ? '#2dd4bf' : '#f59e0b';
         ctx.beginPath();
-        ctx.arc(xForTime(tPt.t), yForTemp(tPt.v), 3.5, 0, Math.PI * 2);
+        ctx.arc(xForTime(lPt.t), yForLeft(lPt.v), 3.5, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (aPt) {
-        ctx.fillStyle = '#38bdf8';
+      if (rPt) {
+        ctx.fillStyle = isWindMode ? '#60a5fa' : '#38bdf8';
         ctx.beginPath();
-        ctx.arc(xForTime(aPt.t), yForAh(aPt.v), 3.5, 0, Math.PI * 2);
+        ctx.arc(xForTime(rPt.t), yForRight(rPt.v), 3.5, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
 
       if (tooltipEl) {
-        const tag = isFuture ? 'Forecast' : (data.pastSource === 'recorded' ? 'Recorded' : 'Historical');
-        const tStr = tPt ? `${tPt.v.toFixed(1)}${unitLbl}` : '--';
-        const aStr = aPt ? `${aPt.v.toFixed(1)} g/m³` : '--';
+        const tag = isFuture ? 'Forecast' : ((!isWindMode && data.pastSource === 'recorded') ? 'Recorded' : 'Historical');
+        const rowsHtml = isWindMode
+          ? `<div class="out-tt-row"><i class="out-leg-dot wind"></i><span>Wind</span><strong>${lPt ? `${lPt.v.toFixed(1)} mph` : '--'}</strong></div>
+             <div class="out-tt-row"><i class="out-leg-bar"></i><span>Precip</span><strong>${rPt ? `${rPt.v.toFixed(1)} mm/h` : '--'}</strong></div>`
+          : `<div class="out-tt-row"><i class="out-leg-dot temp"></i><span>Temp</span><strong>${lPt ? `${lPt.v.toFixed(1)}${unitLbl}` : '--'}</strong></div>
+             <div class="out-tt-row"><i class="out-leg-dot ah"></i><span>AH</span><strong>${rPt ? `${rPt.v.toFixed(1)} g/m³` : '--'}</strong></div>`;
         tooltipEl.innerHTML = `
           <div class="out-tt-hdr"><span>${escapeHtml(formatChartTooltipTime(refT, data.timezone))}</span><span class="out-tt-tag${isFuture ? ' fut' : ''}">${tag}</span></div>
-          <div class="out-tt-row"><i class="out-leg-dot temp"></i><span>Temp</span><strong>${tStr}</strong></div>
-          <div class="out-tt-row"><i class="out-leg-dot ah"></i><span>AH</span><strong>${aStr}</strong></div>
+          ${rowsHtml}
         `;
         tooltipEl.classList.remove('hidden');
         const placeLeft = cx > padL + plotW * 0.58;
@@ -2093,7 +2160,7 @@
       state.outChartHoverX = null;
       return;
     }
-    const isOut = state.chartMode === 'out';
+    const isOut = isOutdoorChartMode();
     state.showWeatherSidebar = isOut;
     const showWeather = isOut;
     const panelIds = CHART_PANELS[state.chartMode] || [1];
@@ -2540,7 +2607,7 @@
     e.stopPropagation();
     const r = item.getAttribute('data-chart-range');
     if (CHART_RANGES.has(r)) {
-      if (state.chartMode === 'out') {
+      if (isOutdoorChartMode()) {
         state.outChartRange = r;
         localStorage.setItem('web.outChartRange', r);
       } else {
@@ -2578,7 +2645,7 @@
     if (e.target.closest('[data-wx-toggle]')) {
       state.weatherExpanded = !state.weatherExpanded;
       renderWeatherCardContent();
-      if (state.activeTab === 'charts' && state.chartMode === 'out') {
+      if (state.activeTab === 'charts' && isOutdoorChartMode()) {
         fetchOutdoorChart(true);
       }
       auditUiAction(state.weatherExpanded ? 'weather.expand' : 'weather.collapse', 'WEATHER');
@@ -2589,7 +2656,7 @@
       state.weatherSelectedDayIdx = 0;
       state.weatherExpanded = false;
       renderWeatherCardContent();
-      if (wasExpanded && state.activeTab === 'charts' && state.chartMode === 'out') {
+      if (wasExpanded && state.activeTab === 'charts' && isOutdoorChartMode()) {
         fetchOutdoorChart(true);
       }
       auditUiAction('weather.day', 'WEATHER', { dayIdx: 0 });
@@ -2603,7 +2670,7 @@
         state.weatherSelectedDayIdx = idx;
         state.weatherExpanded = false;
         renderWeatherCardContent();
-        if (wasExpanded && state.activeTab === 'charts' && state.chartMode === 'out') {
+        if (wasExpanded && state.activeTab === 'charts' && isOutdoorChartMode()) {
           fetchOutdoorChart(true);
         }
         const picked = state.weatherForecast && state.weatherForecast.daily && state.weatherForecast.daily[idx];
@@ -2693,13 +2760,13 @@
     render();
     if (state.activeTab === 'charts' && state.showWeatherSidebar) {
       renderWeatherCardContent();
-      if (state.chartMode === 'out') drawOutdoorChart();
+      if (isOutdoorChartMode()) drawOutdoorChart();
     }
     auditUiAction('unit.toggle', 'UNIT', { unit: state.useFahrenheit ? 'F' : 'C' });
   });
 
   window.addEventListener('resize', () => {
-    if (state.activeTab === 'charts' && state.chartMode === 'out') {
+    if (state.activeTab === 'charts' && isOutdoorChartMode()) {
       drawOutdoorChart();
     }
   });

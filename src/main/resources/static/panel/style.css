@@ -1065,6 +1065,18 @@ html, body {
   background: #38bdf8;
 }
 
+.out-leg-dot.wind {
+  background: #2dd4bf;
+}
+
+.out-leg-bar {
+  width: 7px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+  background: rgba(96, 165, 250, 0.78);
+}
+
 .out-leg-dash {
   width: 12px;
   height: 0;

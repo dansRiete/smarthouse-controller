@@ -130,10 +130,8 @@ public class PanelController {
                         endMs,
                         "historical",
                         clampedForecast,
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        List.of()
+                        List.of(), List.of(), List.of(), List.of(),
+                        List.of(), List.of(), List.of(), List.of()
                 );
             }
             Optional<WeatherForecastService.LocationChartSeries> remoteOpt = weatherForecastService.getRemoteChartSeries(
@@ -148,10 +146,8 @@ public class PanelController {
                         endMs,
                         "historical",
                         clampedForecast,
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        List.of()
+                        List.of(), List.of(), List.of(), List.of(),
+                        List.of(), List.of(), List.of(), List.of()
                 );
             }
             WeatherForecastService.LocationChartSeries s = remoteOpt.get();
@@ -167,7 +163,11 @@ public class PanelController {
                     toTempPoints(s.past()),
                     toAhPoints(s.past()),
                     toTempPoints(s.future()),
-                    toAhPoints(s.future())
+                    toAhPoints(s.future()),
+                    toWindPoints(s.past()),
+                    toPrecipPoints(s.past()),
+                    toWindPoints(s.future()),
+                    toPrecipPoints(s.future())
             );
         }
 
@@ -188,6 +188,14 @@ public class PanelController {
         List<WeatherForecastService.ChartPoint> homeFuture = weatherForecastService != null
                 ? weatherForecastService.getHomeFutureChart(clampedForecast, utc)
                 : List.of();
+        Optional<WeatherForecastService.LocationChartSeries> homeSeriesOpt = weatherForecastService != null
+                ? weatherForecastService.getHomeChartSeries(spec.duration(), clampedForecast, utc)
+                : Optional.empty();
+        List<WeatherForecastService.ChartPoint> homePastApi = homeSeriesOpt.map(WeatherForecastService.LocationChartSeries::past).orElse(List.of());
+        List<WeatherForecastService.ChartPoint> homeFutureWindSource = homeSeriesOpt
+                .map(WeatherForecastService.LocationChartSeries::future)
+                .filter(list -> !list.isEmpty())
+                .orElse(homeFuture);
         String homeName = weatherForecastService != null ? weatherForecastService.getHomeLocationName() : "Home";
         String homeTz = weatherForecastService != null ? weatherForecastService.getHomeTimezoneId() : "America/New_York";
         String nowLabel = weatherForecastService != null ? weatherForecastService.formatClockTime(utc, homeTz) : null;
@@ -204,7 +212,11 @@ public class PanelController {
                 toChartPoints(recordedTemp),
                 toChartPoints(recordedAh),
                 toTempPoints(homeFuture),
-                toAhPoints(homeFuture)
+                toAhPoints(homeFuture),
+                toWindPoints(homePastApi),
+                toPrecipPoints(homePastApi),
+                toWindPoints(homeFutureWindSource),
+                toPrecipPoints(homeFutureWindSource)
         );
     }
 
@@ -259,6 +271,32 @@ public class PanelController {
         for (WeatherForecastService.ChartPoint p : pts) {
             if (p.ahGm3() != null) {
                 out.add(new ChartPointView(p.epochMs(), p.ahGm3()));
+            }
+        }
+        return out;
+    }
+
+    private static List<ChartPointView> toWindPoints(List<WeatherForecastService.ChartPoint> pts) {
+        if (pts == null || pts.isEmpty()) {
+            return List.of();
+        }
+        List<ChartPointView> out = new ArrayList<>(pts.size());
+        for (WeatherForecastService.ChartPoint p : pts) {
+            if (p.windMph() != null) {
+                out.add(new ChartPointView(p.epochMs(), p.windMph()));
+            }
+        }
+        return out;
+    }
+
+    private static List<ChartPointView> toPrecipPoints(List<WeatherForecastService.ChartPoint> pts) {
+        if (pts == null || pts.isEmpty()) {
+            return List.of();
+        }
+        List<ChartPointView> out = new ArrayList<>(pts.size());
+        for (WeatherForecastService.ChartPoint p : pts) {
+            if (p.precipMm() != null) {
+                out.add(new ChartPointView(p.epochMs(), p.precipMm()));
             }
         }
         return out;
@@ -689,7 +727,11 @@ public class PanelController {
             List<ChartPointView> pastTemp,
             List<ChartPointView> pastAh,
             List<ChartPointView> futureTemp,
-            List<ChartPointView> futureAh
+            List<ChartPointView> futureAh,
+            List<ChartPointView> pastWind,
+            List<ChartPointView> pastPrecip,
+            List<ChartPointView> futureWind,
+            List<ChartPointView> futurePrecip
     ) {
     }
 

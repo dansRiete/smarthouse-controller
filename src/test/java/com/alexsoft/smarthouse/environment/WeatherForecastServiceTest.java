@@ -215,7 +215,9 @@ class WeatherForecastServiceTest {
                       "2026-12-21T12:00"
                     ],
                     "temperature_2m": [4.0, 6.0, 8.0, 10.0],
-                    "relative_humidity_2m": [80, 70, 60, 50]
+                    "relative_humidity_2m": [80, 70, 60, 50],
+                    "wind_speed_10m": [8.5, 12.0, 15.5, 9.0],
+                    "precipitation": [0.0, 1.4, 3.2, 0.0]
                   }
                 }
                 """;
@@ -227,6 +229,9 @@ class WeatherForecastServiceTest {
         URI uri = service.buildChartUri(46.4983, 11.3548, "Europe/Rome", 7);
         assertThat(uri.toString().contains("past_days=7"), is(true));
         assertThat(uri.toString().contains("forecast_days=16"), is(true));
+        assertThat(uri.toString().contains("wind_speed_10m"), is(true));
+        assertThat(uri.toString().contains("precipitation"), is(true));
+        assertThat(uri.toString().contains("wind_speed_unit=mph"), is(true));
 
         LocalDateTime nowUtc = LocalDateTime.of(2026, 12, 19, 18, 0);
         var res = service.getRemoteChartSeries(46.4983, 11.3548, "Europe/Rome", "Bolzano, IT", java.time.Duration.ofDays(2), 5, nowUtc);
@@ -237,6 +242,10 @@ class WeatherForecastServiceTest {
         assertThat(res.get().past(), hasSize(2));
         assertThat(res.get().future(), hasSize(2));
         assertThat(res.get().past().get(0).ahGm3(), is(notNullValue()));
+        assertThat(res.get().past().get(1).windMph(), is(12.0));
+        assertThat(res.get().past().get(1).precipMm(), is(1.4));
         assertThat(res.get().future().get(0).ahGm3(), is(notNullValue()));
+        assertThat(res.get().future().get(0).windMph(), is(15.5));
+        assertThat(res.get().future().get(0).precipMm(), is(3.2));
     }
 }

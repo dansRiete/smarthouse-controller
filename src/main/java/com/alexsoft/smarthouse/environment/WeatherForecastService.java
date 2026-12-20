@@ -177,6 +177,13 @@ public class WeatherForecastService {
         return out;
     }
 
+    public Optional<LocationChartSeries> getHomeChartSeries(
+            Duration pastDuration,
+            int forecastDays,
+            LocalDateTime nowUtc) {
+        return getRemoteChartSeries(latitude, longitude, timezoneId, homeLocationName, pastDuration, forecastDays, nowUtc);
+    }
+
     public Optional<LocationChartSeries> getRemoteChartSeries(
             double lat,
             double lon,
@@ -336,7 +343,7 @@ public class WeatherForecastService {
                 .queryParam("latitude", String.format(Locale.US, "%.4f", lat))
                 .queryParam("longitude", String.format(Locale.US, "%.4f", lon))
                 .queryParam("current", "temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m,precipitation")
-                .queryParam("hourly", "temperature_2m,relative_humidity_2m,precipitation_probability,weather_code,is_day")
+                .queryParam("hourly", "temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,wind_speed_10m,weather_code,is_day")
                 .queryParam("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,sunrise,sunset,wind_speed_10m_max,wind_direction_10m_dominant")
                 .queryParam("temperature_unit", "celsius")
                 .queryParam("wind_speed_unit", "mph")
@@ -351,8 +358,9 @@ public class WeatherForecastService {
         UriComponentsBuilder b = UriComponentsBuilder.fromUriString(apiBaseUrl)
                 .queryParam("latitude", String.format(Locale.US, "%.4f", lat))
                 .queryParam("longitude", String.format(Locale.US, "%.4f", lon))
-                .queryParam("hourly", "temperature_2m,relative_humidity_2m")
+                .queryParam("hourly", "temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation")
                 .queryParam("temperature_unit", "celsius")
+                .queryParam("wind_speed_unit", "mph")
                 .queryParam("timezone", tzParam)
                 .queryParam("forecast_days", 16);
         if (pastDays > 0) {
@@ -367,6 +375,8 @@ public class WeatherForecastService {
         JsonNode times = hourly.path("time");
         JsonNode temps = hourly.path("temperature_2m");
         JsonNode rhs = hourly.path("relative_humidity_2m");
+        JsonNode winds = hourly.path("wind_speed_10m");
+        JsonNode precips = hourly.path("precipitation");
         if (!times.isArray() || !temps.isArray()) {
             return List.of();
         }
@@ -377,13 +387,15 @@ public class WeatherForecastService {
             String ts = times.get(i).asText(null);
             Double tempC = nullableDouble(temps.get(i));
             Double rh = (rhs.isArray() && i < rhs.size()) ? nullableDouble(rhs.get(i)) : null;
-            if (ts == null || tempC == null) {
+            Double windMph = (winds.isArray() && i < winds.size()) ? nullableDouble(winds.get(i)) : null;
+            Double precipMm = (precips.isArray() && i < precips.size()) ? nullableDouble(precips.get(i)) : null;
+            if (ts == null) {
                 continue;
             }
             try {
                 long epochMs = LocalDateTime.parse(ts).atZone(z).toInstant().toEpochMilli();
                 Double ah = calculateAhGm3(tempC, rh);
-                out.add(new ChartPoint(epochMs, tempC, ah));
+                out.add(new ChartPoint(epochMs, tempC, ah, windMph, precipMm));
             } catch (Exception ignored) {
             }
         }
@@ -815,7 +827,10 @@ public class WeatherForecastService {
     private record CachedGeoResults(LocalDateTime fetchedAtUtc, List<LocationSearchResult> results) {
     }
 
-    public record ChartPoint(long epochMs, Double tempC, Double ahGm3) {
+    public record ChartPoint(long epochMs, Double tempC, Double ahGm3, Double windMph, Double precipMm) {
+        public ChartPoint(long epochMs, Double tempC, Double ahGm3) {
+            this(epochMs, tempC, ahGm3, null, null);
+        }
     }
 
     public record LocationChartSeries(
