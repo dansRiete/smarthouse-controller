@@ -1068,6 +1068,94 @@ html, body {
   white-space: nowrap;
 }
 
+/* Desktop Home Stacked Indoor Charts (Option B: Temp, Humidity, CO2) */
+.home-charts-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.home-charts-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 2px 4px;
+}
+
+.home-charts-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.home-charts-heading {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.home-charts-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-range-group .seg-btn {
+  padding: 0 9px;
+  height: 28px;
+  font-size: 0.76rem;
+}
+
+.home-charts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.home-chart-card {
+  height: clamp(190px, 24vh, 235px);
+  min-height: 185px;
+}
+
+.home-chart-expand {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 7px;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.84rem;
+  cursor: pointer;
+  padding: 0;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.home-chart-expand:hover {
+  color: var(--blue);
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+@media (max-width: 899px) {
+  .home-charts-section {
+    display: none !important;
+  }
+}
+
+body.embed-android .home-charts-section {
+  display: none !important;
+}
+
 /* Charts & Weather View (opened by clicking a tile or OUT pill) */
 .charts-view {
   flex: 1;

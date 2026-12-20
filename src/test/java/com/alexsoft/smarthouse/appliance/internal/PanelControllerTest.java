@@ -485,5 +485,13 @@ class PanelControllerTest {
     assertThat(co2Resp.unit(), is("ppm"));
     assertThat(co2Resp.stepSeconds(), is(10800L));
     assertThat(List.copyOf(co2Resp.series().keySet()), is(List.of("LIVING-ROOM")));
+
+    when(indicationServiceV3.findIndoorChartSeries("temp", 900L, 5L, nowMs))
+        .thenReturn(Map.of(
+            "AVERAGE", List.of(new IndicationServiceV3.TimeSeriesPoint(nowMs - 5_000L, 23.9))
+        ));
+    PanelController.IndoorChartResponse shortResp = panelController.buildIndoorChart("temp", "15m", NOW);
+    assertThat(shortResp.startEpochMs(), is(nowMs - 900_000L));
+    assertThat(shortResp.stepSeconds(), is(5L));
   }
 }

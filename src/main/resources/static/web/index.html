@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
   <link rel="icon" type="image/png" href="../panel/logo.png?v=1">
-  <link rel="stylesheet" href="style.css?v=56">
+  <link rel="stylesheet" href="style.css?v=57">
 </head>
 <body>
   <div class="web-shell">
@@ -203,6 +203,26 @@
       </article>
     </section>
 
+    <!-- Desktop Home Stacked Indoor Charts (Temp, Humidity, CO2; desktop >= 900px only) -->
+    <section id="homeChartsSection" class="home-charts-section hidden" aria-label="Indoor live trends">
+      <div class="home-charts-toolbar">
+        <div class="home-charts-left">
+          <span class="home-charts-heading">INDOOR TRENDS</span>
+          <div class="out-chart-legend home-charts-legend">
+            <span class="out-leg-item"><i class="in-leg-line" style="border-top-color:#56A64B"></i><span>Average</span></span>
+            <span class="out-leg-item"><i class="in-leg-line" style="border-top-color:#F2495C"></i><span>Living Room</span></span>
+            <span class="out-leg-item"><i class="in-leg-line" style="border-top-color:#3274D9"></i><span>Bedroom</span></span>
+            <span class="out-leg-item"><i class="in-leg-line dashed" style="border-top-color:#8E8E8E"></i><span>Target</span></span>
+          </div>
+        </div>
+        <div class="home-charts-right">
+          <div id="homeChartRangeGroup" class="seg-group home-range-group" role="group" aria-label="Indoor trends time range"></div>
+          <button id="homeChartsRefreshBtn" class="icon-btn" type="button" title="Reload indoor trends">↻</button>
+        </div>
+      </div>
+      <div id="homeChartsStack" class="home-charts-stack"></div>
+    </section>
+
     <!-- Grafana Charts & Weather View (opened by clicking a tile or OUT pill) -->
     <section id="chartsView" class="charts-view hidden" aria-label="Grafana charts and weather">
       <aside id="weatherCard" class="weather-card hidden" aria-label="Local weather forecast">
@@ -338,6 +358,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=52"></script>
+  <script src="app.js?v=53"></script>
 </body>
 </html>

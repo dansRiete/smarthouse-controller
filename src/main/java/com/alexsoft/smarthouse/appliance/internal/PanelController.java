@@ -261,6 +261,7 @@ public class PanelController {
     private static RangeSpec parseIndoorRange(String raw) {
         String r = raw == null ? "" : raw.trim().toLowerCase();
         return switch (r) {
+            case "15m" -> new RangeSpec(Duration.ofMinutes(15), 5L);
             case "1h" -> new RangeSpec(Duration.ofHours(1), 15L);
             case "3h" -> new RangeSpec(Duration.ofHours(3), 30L);
             case "12h" -> new RangeSpec(Duration.ofHours(12), 120L);
@@ -277,7 +278,9 @@ public class PanelController {
             return new RangeSpec(Duration.ofDays(2), 900L);
         }
         return switch (raw.trim().toLowerCase()) {
+            case "15m" -> new RangeSpec(Duration.ofMinutes(15), 60L);
             case "1h" -> new RangeSpec(Duration.ofHours(1), 300L);
+            case "3h" -> new RangeSpec(Duration.ofHours(3), 300L);
             case "6h" -> new RangeSpec(Duration.ofHours(6), 300L);
             case "12h" -> new RangeSpec(Duration.ofHours(12), 900L);
             case "24h" -> new RangeSpec(Duration.ofHours(24), 900L);

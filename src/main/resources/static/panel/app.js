@@ -10,7 +10,7 @@
   const WAKE_THROTTLE_MS = 3000;
   const SCREENSAVER_MOVE_MS = 5 * 60 * 1000;
   const GRAFANA_DASHBOARD_PATH = '/d-solo/smarthouse-panel/smarthouse-panel';
-  const CHART_RANGES = new Set(['1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']);
+  const CHART_RANGES = new Set(['15m', '1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']);
   const CHART_PANELS = {
     temp: [1],
     ah: [2],

@@ -597,8 +597,8 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
       'Switching between Out and Wind should reuse cached chart data'
     );
 
-    // Verify all 8 range options are in dropdown
-    for (const r of ['1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']) {
+    // Verify all 9 range options (15m–30d) are in dropdown
+    for (const r of ['15m', '1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']) {
       assert.match(chartRangeMenu.innerHTML, new RegExp(`data-chart-range="${r}"`), `Missing range ${r}`);
     }
 
@@ -1047,4 +1047,65 @@ test('web desktop (>=900px): stacks Out and Wind charts, shows 7-day forecast + 
   assert.match(css, /\.wx-body\s*\{[^}]*justify-content:\s*flex-start/s);
   assert.match(css, /\.charts-grid\.out-stacked\s+\.out-chart-card\[data-out-card="out"\]/);
   assert.match(css, /\.charts-grid\.out-stacked\s+\.out-chart-card\[data-out-card="wind"\]/);
+});
+
+test('web desktop home (>=900px): renders 3 stacked indoor charts (temp, ah, co2) with 15m-30d ranges and 5s polling', async () => {
+  const app = bootFrontend({
+    htmlPath: WEB_HTML_PATH,
+    jsPath: WEB_JS_PATH,
+    innerWidth: 1440,
+    innerHeight: 1100
+  });
+  await app.flushMicrotasks();
+
+  const homeSection = app.elementsById.get('homeChartsSection');
+  const homeStack = app.elementsById.get('homeChartsStack');
+  const homeRangeGroup = app.elementsById.get('homeChartRangeGroup');
+  const indoorFetches = () => app.fetchCalls.filter(c => c.url.includes('indoor/chart?'));
+
+  assert.equal(homeSection.classList.contains('hidden'), false);
+  assert.match(homeStack.innerHTML, /data-home-metric="temp"/);
+  assert.match(homeStack.innerHTML, /data-home-metric="ah"/);
+  assert.match(homeStack.innerHTML, /data-home-metric="co2"/);
+  for (const r of ['15m', '1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']) {
+    assert.match(homeRangeGroup.innerHTML, new RegExp(`data-home-range="${r}"`), `Missing home range ${r}`);
+  }
+  assert.equal(indoorFetches().length, 3, 'Initial desktop home should fetch temp, ah, and co2');
+
+  // Switch range to 15m -> refetches all 3 metrics with range=15m
+  homeRangeGroup.dispatch('click', {
+    target: { closest: (sel) => sel === '[data-home-range]' ? { getAttribute: () => '15m' } : null }
+  });
+  await app.flushMicrotasks();
+  assert.equal(indoorFetches().length, 6);
+  assert.ok(indoorFetches().slice(-3).every(c => c.url.includes('range=15m')));
+
+  // Switch range to 30d -> refetches all 3 metrics with range=30d
+  homeRangeGroup.dispatch('click', {
+    target: { closest: (sel) => sel === '[data-home-range]' ? { getAttribute: () => '30d' } : null }
+  });
+  await app.flushMicrotasks();
+  assert.equal(indoorFetches().length, 9);
+  assert.ok(indoorFetches().slice(-3).every(c => c.url.includes('range=30d')));
+
+  // Opening weather overlay hides home charts and stops its 5s poll
+  app.elementsById.get('outdoorBadge').dispatch('click');
+  await app.flushMicrotasks();
+  assert.equal(homeSection.classList.contains('hidden'), true);
+
+  // Returning home restores home charts
+  app.elementsById.get('brandHomeBtn').dispatch('click');
+  await app.flushMicrotasks();
+  assert.equal(homeSection.classList.contains('hidden'), false);
+
+  // Mobile viewport keeps home charts hidden and does not fetch indoor charts on load
+  const mobileApp = bootFrontend({
+    htmlPath: WEB_HTML_PATH,
+    jsPath: WEB_JS_PATH,
+    innerWidth: 412,
+    innerHeight: 915
+  });
+  await mobileApp.flushMicrotasks();
+  assert.equal(mobileApp.elementsById.get('homeChartsSection').classList.contains('hidden'), true);
+  assert.equal(mobileApp.fetchCalls.filter(c => c.url.includes('indoor/chart?')).length, 0);
 });

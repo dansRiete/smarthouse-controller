@@ -28,7 +28,7 @@
   const GRAFANA_PORT = 30300;
   const GRAFANA_FULL_DASHBOARD_SLUG = '/smarthouse-1809-jackson-st/1809-jackson-st-hollywood-fl';
   const GRAFANA_PANEL_PATH = '/d-solo/smarthouse-panel/smarthouse-panel';
-  const CHART_RANGES = new Set(['1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']);
+  const CHART_RANGES = new Set(['15m', '1h', '3h', '6h', '12h', '24h', '2d', '7d', '30d']);
   const CHART_PANELS = {
     temp: [1],
     ah: [2],
@@ -110,7 +110,14 @@
     indoorChartSeq: 0,
     indoorChartLoading: false,
     indoorChartHoverX: null,
-    indoorPollTimer: null
+    indoorPollTimer: null,
+    homeChartsData: { temp: null, ah: null, co2: null },
+    homeChartsKey: null,
+    homeChartsSeq: 0,
+    homeChartsLoading: false,
+    homeChartsPollTimer: null,
+    homeChartsHoverX: null,
+    homeChartsHoverMetric: null
   };
 
   const el = {
@@ -122,6 +129,10 @@
     lastUpdated: document.getElementById('lastUpdated'),
     unitToggleBtn: document.getElementById('unitToggleBtn'),
     grafanaLink: document.getElementById('grafanaLink'),
+    homeChartsSection: document.getElementById('homeChartsSection'),
+    homeChartRangeGroup: document.getElementById('homeChartRangeGroup'),
+    homeChartsRefreshBtn: document.getElementById('homeChartsRefreshBtn'),
+    homeChartsStack: document.getElementById('homeChartsStack'),
 
     acCard: document.getElementById('acCard'),
     acStatusPill: document.getElementById('acStatusPill'),
@@ -2548,14 +2559,20 @@
     if (state.activeTab !== 'charts' || !isIndoorChartMode()) return;
     const metric = state.chartMode;
     const data = state.indoorChartData;
-    const titleEl = el.chartsGrid.querySelector?.('.indoor-chart-title');
-    const emptyEl = el.chartsGrid.querySelector?.('.indoor-chart-empty');
-    const tooltipEl = el.chartsGrid.querySelector?.('.indoor-chart-tooltip');
-    const canvas = el.chartsGrid.querySelector?.('.indoor-chart-canvas');
-    const stage = el.chartsGrid.querySelector?.('.indoor-chart-stage');
+    const ready = Boolean(data && data.metric === metric && state.indoorChartKey === currentIndoorKey());
+    drawIndoorChartInto(el.chartsGrid, metric, ready ? data : null, state.indoorChartHoverX, true);
+  }
+
+  function drawIndoorChartInto(rootEl, metric, data, hoverX, showTooltip) {
+    if (!rootEl) return;
+    const titleEl = rootEl.querySelector?.('.indoor-chart-title');
+    const emptyEl = rootEl.querySelector?.('.indoor-chart-empty');
+    const tooltipEl = rootEl.querySelector?.('.indoor-chart-tooltip');
+    const canvas = rootEl.querySelector?.('.indoor-chart-canvas');
+    const stage = rootEl.querySelector?.('.indoor-chart-stage');
     const unitLbl = indoorUnitLabel(metric);
     if (titleEl) titleEl.textContent = `${INDOOR_TITLES[metric]} (${unitLbl})`;
-    if (!data || data.metric !== metric || state.indoorChartKey !== currentIndoorKey()) return;
+    if (!data || data.metric !== metric) return;
 
     const isTemp = metric === 'temp';
     const conv = (v) => (isTemp && state.useFahrenheit ? cToF(v) : v);
@@ -2712,7 +2729,6 @@
       ctx.restore();
     }
 
-    const hoverX = state.indoorChartHoverX;
     if (hoverX != null && hoverX >= padL && hoverX <= padL + plotW) {
       const hoverT = timeForX(hoverX);
       const ref = findNearestPoint((avg || series[0]).pts, hoverT);
@@ -2737,7 +2753,7 @@
         rows.push(`<div class="out-tt-row"><i class="in-leg-line${s.dashed ? ' dashed' : ''}" style="border-top-color:${s.color}"></i><span>${s.label}</span><strong>${valStr}</strong></div>`);
       }
       ctx.restore();
-      if (tooltipEl) {
+      if (tooltipEl && showTooltip) {
         tooltipEl.innerHTML = `
           <div class="out-tt-hdr"><span>${escapeHtml(formatChartTooltipTime(refT))}</span></div>
           ${rows.join('')}
@@ -2746,9 +2762,155 @@
         const placeLeft = cx > padL + plotW * 0.58;
         tooltipEl.style.left = placeLeft ? `${Math.max(8, cx - 175)}px` : `${Math.min(w - 175, cx + 10)}px`;
         tooltipEl.style.top = `${padT + 6}px`;
+      } else if (tooltipEl) {
+        tooltipEl.classList.add('hidden');
       }
     } else if (tooltipEl) {
       tooltipEl.classList.add('hidden');
+    }
+  }
+
+  // ── Desktop Home Stacked Indoor Charts (Option B: Temp, Humidity, CO₂) ──
+  const HOME_CHART_METRICS = ['temp', 'ah', 'co2'];
+
+  function isDesktopHomeChartsEnabled() {
+    return Boolean(el.homeChartsSection && el.homeChartsStack && isDesktopStackedWeather());
+  }
+
+  function stopHomeChartsPoll() {
+    if (state.homeChartsPollTimer) {
+      clearInterval(state.homeChartsPollTimer);
+      state.homeChartsPollTimer = null;
+    }
+  }
+
+  function startHomeChartsPoll() {
+    stopHomeChartsPoll();
+    state.homeChartsPollTimer = setInterval(() => {
+      if (document.hidden || state.activeTab !== 'controls' || !isDesktopHomeChartsEnabled()) return;
+      if (state.homeChartsLoading) return;
+      fetchHomeCharts(true);
+    }, INDOOR_POLL_MS);
+  }
+
+  function syncHomeChartRangeButtons() {
+    if (!el.homeChartRangeGroup) return;
+    const current = state.chartRange;
+    el.homeChartRangeGroup.innerHTML = Array.from(CHART_RANGES)
+      .map(r => `<button type="button" class="seg-btn${r === current ? ' active' : ''}" data-home-range="${r}">${r}</button>`)
+      .join('');
+  }
+
+  function mountHomeChartsShell() {
+    if (!el.homeChartsStack) return;
+    if (el.homeChartsStack.querySelector?.('.home-chart-card')) {
+      drawHomeCharts();
+      return;
+    }
+    el.homeChartsStack.innerHTML = HOME_CHART_METRICS.map(metric => `
+      <div class="out-chart-card indoor-chart-card home-chart-card" data-home-metric="${metric}">
+        <div class="out-chart-hdr">
+          <div class="out-chart-title indoor-chart-title">${INDOOR_TITLES[metric]} (${indoorUnitLabel(metric)})</div>
+          <button type="button" class="home-chart-expand" data-home-expand="${metric}" title="Expand full-screen chart" aria-label="Expand ${INDOOR_TITLES[metric]}">⤢</button>
+        </div>
+        <div class="out-chart-stage indoor-chart-stage">
+          <canvas class="out-chart-canvas indoor-chart-canvas"></canvas>
+          <div class="out-chart-tooltip indoor-chart-tooltip hidden"></div>
+          <div class="out-chart-empty indoor-chart-empty">Loading chart…</div>
+        </div>
+      </div>
+    `).join('');
+    const cards = el.homeChartsStack.querySelectorAll
+      ? Array.from(el.homeChartsStack.querySelectorAll('.home-chart-card'))
+      : [];
+    for (const card of cards) {
+      const metric = card.getAttribute('data-home-metric');
+      const canvas = card.querySelector?.('.indoor-chart-canvas');
+      if (canvas && typeof canvas.addEventListener === 'function') {
+        const onMove = (ev) => {
+          const rect = canvas.getBoundingClientRect();
+          if (!rect || rect.width <= 0) return;
+          const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
+          state.homeChartsHoverX = clientX - rect.left;
+          state.homeChartsHoverMetric = metric;
+          drawHomeCharts();
+        };
+        const onLeave = () => {
+          state.homeChartsHoverX = null;
+          state.homeChartsHoverMetric = null;
+          drawHomeCharts();
+        };
+        canvas.addEventListener('pointermove', onMove);
+        canvas.addEventListener('pointerleave', onLeave);
+        canvas.addEventListener('touchstart', onMove, { passive: true });
+        canvas.addEventListener('touchmove', onMove, { passive: true });
+        canvas.addEventListener('touchend', onLeave);
+      }
+    }
+    drawHomeCharts();
+  }
+
+  function drawHomeCharts() {
+    if (state.activeTab !== 'controls' || !isDesktopHomeChartsEnabled()) return;
+    const cards = el.homeChartsStack.querySelectorAll
+      ? Array.from(el.homeChartsStack.querySelectorAll('.home-chart-card'))
+      : [];
+    for (const card of cards) {
+      const metric = card.getAttribute('data-home-metric');
+      const data = state.homeChartsData[metric];
+      const showTooltip = state.homeChartsHoverMetric === metric;
+      drawIndoorChartInto(card, metric, data, state.homeChartsHoverX, showTooltip);
+    }
+  }
+
+  async function fetchHomeCharts(force = false) {
+    if (state.activeTab !== 'controls' || !isDesktopHomeChartsEnabled()) return;
+    const range = state.chartRange;
+    if (!force && state.homeChartsKey === range && HOME_CHART_METRICS.every(m => state.homeChartsData[m])) {
+      drawHomeCharts();
+      return;
+    }
+    const seq = ++state.homeChartsSeq;
+    state.homeChartsLoading = true;
+    try {
+      const results = await Promise.all(HOME_CHART_METRICS.map(async (metric) => {
+        const qs = new URLSearchParams({ metric, range }).toString();
+        const resp = await fetch(`../panel/indoor/chart?${qs}`, { cache: 'no-store' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return [metric, await resp.json()];
+      }));
+      if (seq !== state.homeChartsSeq) return;
+      for (const [metric, data] of results) {
+        state.homeChartsData[metric] = data;
+      }
+      state.homeChartsKey = range;
+      drawHomeCharts();
+    } catch (_) {
+      if (seq !== state.homeChartsSeq) return;
+      if (state.homeChartsKey !== range && el.homeChartsStack?.querySelectorAll) {
+        el.homeChartsStack.querySelectorAll('.indoor-chart-empty').forEach(emptyEl => {
+          emptyEl.textContent = 'Unable to load chart';
+          emptyEl.classList.remove('hidden');
+        });
+      }
+    } finally {
+      if (seq === state.homeChartsSeq) state.homeChartsLoading = false;
+    }
+  }
+
+  function syncHomeChartsVisibility(forceReload = false) {
+    if (!el.homeChartsSection) return;
+    const show = state.activeTab === 'controls' && isDesktopHomeChartsEnabled();
+    el.homeChartsSection.classList.toggle('hidden', !show);
+    if (show) {
+      syncHomeChartRangeButtons();
+      mountHomeChartsShell();
+      fetchHomeCharts(forceReload);
+      startHomeChartsPoll();
+    } else {
+      stopHomeChartsPoll();
+      state.homeChartsHoverX = null;
+      state.homeChartsHoverMetric = null;
     }
   }
 
@@ -2832,6 +2994,7 @@
     state.showWeatherSidebar = true;
     state.activeTab = 'charts';
     el.controlsView.classList.add('hidden');
+    syncHomeChartsVisibility();
     el.chartsView.classList.remove('hidden');
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     if (el.androidMenuBtn) el.androidMenuBtn.classList.add('home-clickable');
@@ -2871,6 +3034,7 @@
     }
     state.activeTab = 'charts';
     el.controlsView.classList.add('hidden');
+    syncHomeChartsVisibility();
     el.chartsView.classList.remove('hidden');
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     if (el.androidMenuBtn) el.androidMenuBtn.classList.add('home-clickable');
@@ -2904,6 +3068,7 @@
     if (!keepHidden) {
       state.activeTab = 'controls';
       el.controlsView.classList.remove('hidden');
+      syncHomeChartsVisibility();
       if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
       if (el.androidMenuBtn) el.androidMenuBtn.classList.remove('home-clickable');
       if (!fromPopState && history.state && (history.state.smarthouseView === 'charts' || history.state.smarthouseView === 'overlay')) {
@@ -3037,6 +3202,7 @@
     }
     state.activeTab = 'lights';
     el.controlsView.classList.add('hidden');
+    syncHomeChartsVisibility();
     el.lightsView.classList.remove('hidden');
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     if (el.androidMenuBtn) el.androidMenuBtn.classList.add('home-clickable');
@@ -3064,6 +3230,7 @@
     if (!keepHidden) {
       state.activeTab = 'controls';
       el.controlsView.classList.remove('hidden');
+      syncHomeChartsVisibility();
       if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
       if (el.androidMenuBtn) el.androidMenuBtn.classList.remove('home-clickable');
       if (!fromPopState && history.state && (history.state.smarthouseView === 'lights' || history.state.smarthouseView === 'overlay')) {
@@ -3081,6 +3248,8 @@
       fetchState();
       if (state.activeTab === 'charts' && isIndoorChartMode()) {
         fetchIndoorChart(true);
+      } else if (state.activeTab === 'controls' && isDesktopHomeChartsEnabled()) {
+        fetchHomeCharts(true);
       }
     }
   });
@@ -3468,8 +3637,39 @@
       if (isOutdoorChartMode()) drawOutdoorChart();
     }
     if (state.activeTab === 'charts' && isIndoorChartMode()) drawIndoorChart();
+    if (state.activeTab === 'controls' && isDesktopHomeChartsEnabled()) drawHomeCharts();
     auditUiAction('unit.toggle', 'UNIT', { unit: state.useFahrenheit ? 'F' : 'C' });
   });
+
+  if (el.homeChartRangeGroup) {
+    el.homeChartRangeGroup.addEventListener('click', (e) => {
+      const btn = e.target.closest?.('[data-home-range]');
+      if (!btn) return;
+      const r = btn.getAttribute('data-home-range');
+      if (!CHART_RANGES.has(r) || r === state.chartRange) return;
+      state.chartRange = r;
+      localStorage.setItem('web.chartRange', r);
+      syncHomeChartRangeButtons();
+      fetchHomeCharts(true);
+      auditUiAction('charts.range', 'CHARTS', { mode: 'home-stack', range: r });
+    });
+  }
+
+  if (el.homeChartsRefreshBtn) {
+    el.homeChartsRefreshBtn.addEventListener('click', () => {
+      fetchHomeCharts(true);
+      auditUiAction('charts.refresh', 'CHARTS', { mode: 'home-stack', range: state.chartRange });
+    });
+  }
+
+  if (el.homeChartsStack) {
+    el.homeChartsStack.addEventListener('click', (e) => {
+      const btn = e.target.closest?.('[data-home-expand]');
+      if (!btn) return;
+      const metric = btn.getAttribute('data-home-expand');
+      if (isIndoorChartMode(metric)) openCharts(metric);
+    });
+  }
 
   window.addEventListener('resize', () => {
     if (state.activeTab === 'charts' && isOutdoorChartMode()) {
@@ -3483,6 +3683,9 @@
       drawOutdoorChart();
     } else if (state.activeTab === 'charts' && isIndoorChartMode()) {
       drawIndoorChart();
+    } else if (state.activeTab === 'controls') {
+      syncHomeChartsVisibility();
+      drawHomeCharts();
     }
   });
 
@@ -4116,4 +4319,5 @@
   updateClock();
   setInterval(updateClock, 15000);
   fetchState();
+  syncHomeChartsVisibility();
 })();
