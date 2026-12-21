@@ -427,6 +427,7 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
     scheduledTimeouts,
     scheduledIntervals,
     windowObj,
+    documentObj: context.document,
     flushMicrotasks: async () => {
       for (let i = 0; i < 6; i++) await Promise.resolve();
     },
@@ -1228,4 +1229,37 @@ test('SH-002 panel screensaver: renders AC hysteresis chevron bar synced with ma
   assert.equal(app.elementsById.get('ssTemp').textContent, '23.8');
   assert.equal(app.elementsById.get('ssOffAtLabel').textContent, '23.5°');
   assert.equal(app.elementsById.get('ssOnAtLabel').textContent, '24.5°');
+});
+
+test('SH-004 web & android embed: card-matched perimeter glow frame toggles cleanly on non-main views', async () => {
+  const css = readText(path.join(STATIC_ROOT, 'web/style.css'));
+  assert.match(css, /body::before,\s*body::after\s*\{[^}]*position:\s*fixed[^}]*pointer-events:\s*none[^}]*z-index:\s*42/s);
+  assert.match(css, /body::before\s*\{[^}]*border:\s*1px\s+solid\s+rgba\(56,\s*189,\s*248,\s*0\.45\)[^}]*box-shadow:\s*inset\s+0\s+0\s+60px\s+var\(--blue-glow\)/s);
+  assert.match(css, /body::after\s*\{[^}]*border:\s*1px\s+solid\s+rgba\(34,\s*197,\s*94,\s*0\.45\)[^}]*box-shadow:\s*inset\s+0\s+0\s+60px\s+var\(--green-glow\)/s);
+
+  const app = bootFrontend({
+    htmlPath: WEB_HTML_PATH,
+    jsPath: WEB_JS_PATH,
+    search: '?embed=android',
+    stateOverride: (s) => {
+      s.appliances.AC.state = 'ON';
+      s.appliances.DEH.state = 'ON';
+      return s;
+    }
+  });
+  await app.flushMicrotasks();
+  const body = app.documentObj.body;
+  assert.equal(body.classList.contains('climate-frame-both'), false, 'Frame must stay hidden on main view');
+
+  app.elementsById.get('outdoorBadge').dispatch('click');
+  await app.flushMicrotasks();
+  assert.equal(body.classList.contains('climate-frame-both'), true, 'Charts/weather view should show dual frame');
+
+  app.elementsById.get('lightsBtn').dispatch('click');
+  await app.flushMicrotasks();
+  assert.equal(body.classList.contains('climate-frame-both'), true, 'Lights view should show dual frame');
+
+  app.elementsById.get('brandHomeBtn').dispatch('click');
+  await app.flushMicrotasks();
+  assert.equal(body.classList.contains('climate-frame-both'), false, 'Returning home must clear frame');
 });

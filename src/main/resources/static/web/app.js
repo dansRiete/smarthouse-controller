@@ -758,6 +758,7 @@
 
     renderCo2(rooms);
     renderVentilated(rooms, d.serverTimeUtc);
+    updateClimateFrame();
 
     // DEH + FAN card (pure % display, AH-backed logic)
     const deh = d.appliances && d.appliances.DEH;
@@ -3000,6 +3001,7 @@
     if (el.androidMenuBtn) el.androidMenuBtn.classList.add('home-clickable');
     updateLightsButton();
     updateTripButton();
+    updateClimateFrame();
     renderCharts(true);
     auditUiAction('weather.trip', 'WEATHER', {
       name: BOLZANO_TRIP.displayName,
@@ -3040,6 +3042,7 @@
     if (el.androidMenuBtn) el.androidMenuBtn.classList.add('home-clickable');
     updateLightsButton();
     updateTripButton();
+    updateClimateFrame();
     renderCharts(wasTrip);
     auditUiAction('charts.open', 'CHARTS', {
       mode: state.chartMode,
@@ -3079,6 +3082,7 @@
     }
     updateLightsButton();
     updateTripButton();
+    updateClimateFrame();
   }
 
   function lightIconSvg(kind) {
@@ -3207,6 +3211,7 @@
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     if (el.androidMenuBtn) el.androidMenuBtn.classList.add('home-clickable');
     updateLightsButton();
+    updateClimateFrame();
     if (state.lightsData) {
       renderLights();
     }
@@ -3240,6 +3245,18 @@
       }
     }
     updateLightsButton();
+    updateClimateFrame();
+  }
+
+  function updateClimateFrame() {
+    if (!document.body) return;
+    const isNonMain = state.activeTab !== 'controls';
+    const appliances = state.data && state.data.appliances;
+    const acOn = isNonMain && Boolean(appliances && appliances.AC && appliances.AC.state === 'ON');
+    const dehOn = isNonMain && Boolean(appliances && appliances.DEH && appliances.DEH.state === 'ON');
+    document.body.classList.toggle('climate-frame-ac', acOn && !dehOn);
+    document.body.classList.toggle('climate-frame-deh', dehOn && !acOn);
+    document.body.classList.toggle('climate-frame-both', acOn && dehOn);
   }
 
   // Event Listeners
