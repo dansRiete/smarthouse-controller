@@ -1124,6 +1124,8 @@ test('SH-004 panel non-main views: glowing AC / DEH perimeter status frame toggl
   const css = readText(path.join(STATIC_ROOT, 'panel/style.css'));
   assert.match(css, /\.panel-root\s*\{[^}]*position:\s*relative/s);
   assert.match(css, /#panelRoot::before,\s*#panelRoot::after\s*\{[^}]*pointer-events:\s*none[^}]*z-index:\s*42/s);
+  assert.match(css, /#panelRoot::before\s*\{[^}]*border:\s*1px\s+solid\s+rgba\(56,\s*189,\s*248,\s*0\.45\)[^}]*box-shadow:\s*inset\s+0\s+0\s+60px\s+var\(--blue-glow\)/s);
+  assert.match(css, /#panelRoot::after\s*\{[^}]*border:\s*1px\s+solid\s+rgba\(34,\s*197,\s*94,\s*0\.45\)[^}]*box-shadow:\s*inset\s+0\s+0\s+60px\s+var\(--green-glow\)/s);
   assert.match(css, /#panelRoot\.climate-frame-both::before\s*\{[^}]*mask-image:\s*linear-gradient\(90deg,\s*#000\s+0%,\s*#000\s+32%,\s*transparent\s+68%/s);
   assert.match(css, /#panelRoot\.climate-frame-both::after\s*\{[^}]*mask-image:\s*linear-gradient\(90deg,\s*transparent\s+0%,\s*transparent\s+32%,\s*#000\s+68%/s);
 

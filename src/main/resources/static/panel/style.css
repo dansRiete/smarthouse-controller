@@ -63,7 +63,7 @@ html, body {
   transition: transform 1.2s ease, filter 1.2s ease;
 }
 
-/* Non-Main View Perimeter Status Frame (Defined Glow · 4mm) */
+/* Non-Main View Perimeter Status Frame (Card-Matched Viewport) */
 #panelRoot::before,
 #panelRoot::after {
   content: '';
@@ -76,17 +76,13 @@ html, body {
 }
 
 #panelRoot::before {
-  box-shadow:
-    inset 0 0 2px 2px rgba(56, 189, 248, 0.65),
-    inset 0 0 8px 3px rgba(56, 189, 248, 0.50),
-    inset 0 0 16px 0px rgba(56, 189, 248, 0.24);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: inset 0 0 60px var(--blue-glow);
 }
 
 #panelRoot::after {
-  box-shadow:
-    inset 0 0 2px 2px rgba(74, 222, 128, 0.65),
-    inset 0 0 8px 3px rgba(74, 222, 128, 0.50),
-    inset 0 0 16px 0px rgba(74, 222, 128, 0.24);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  box-shadow: inset 0 0 60px var(--green-glow);
 }
 
 #panelRoot.climate-frame-ac::before {
