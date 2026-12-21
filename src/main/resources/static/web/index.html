@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
   <link rel="icon" type="image/png" href="../panel/logo.png?v=1">
-  <link rel="stylesheet" href="style.css?v=60">
+  <link rel="stylesheet" href="style.css?v=61">
 </head>
 <body>
   <div class="web-shell">
@@ -23,6 +23,14 @@
       <div class="topbar-right">
         <button id="androidMenuBtn" class="android-menu-btn hidden" type="button" title="Menu" aria-label="Open menu">
           <img class="brand-logo-sm" src="../panel/logo.png?v=1" alt="SmartHouse" width="32" height="32">
+        </button>
+        <button id="gadgetsBtn" class="icon-btn icon-btn-pc" type="button" title="Denys Gadget Playtime" aria-label="Denys Gadget Playtime">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+            <line x1="12" y1="17" x2="12" y2="21"/>
+          </svg>
+          <span id="gadgetsDot" class="pc-status-dot hidden"></span>
         </button>
         <button id="tripBtn" class="icon-btn icon-btn-trip" type="button" title="Bolzano, IT Trip Weather (Dec 25 – Jan 4)" aria-label="Bolzano Trip Weather">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -282,6 +290,29 @@
         <div class="lights-loading">Loading lights…</div>
       </div>
     </section>
+
+    <!-- Denys Gadget Playtime Panel (opened by clicking the computer button) -->
+    <section id="gadgetsView" class="gadgets-view hidden" aria-label="Denys gadget playtime">
+      <div class="lights-bar gadgets-bar">
+        <div class="lights-title-group">
+          <span class="lights-heading">DENYS · GADGET TIME</span>
+          <span id="gadgetsStatusPill" class="status-pill status-idle">OFFLINE</span>
+          <span id="gadgetsLiveTelemetry" class="gadgets-live-sub"></span>
+        </div>
+        <div class="lights-actions gadgets-actions">
+          <button id="gadgetsAutoToggleBtn" class="lights-act-btn" type="button" title="Toggle automatic 15m/5m/1m warnings and shutdown at daily limit">Auto-Off: ON</button>
+          <button id="gadgetsBonus15Btn" class="lights-act-btn" type="button" title="Add 15 minutes bonus time for today">+15m</button>
+          <button id="gadgetsCancelCountdownBtn" class="lights-act-btn gadgets-btn-warn hidden" type="button">Cancel Countdown</button>
+          <button id="gadgetsPowerOffBtn" class="lights-act-btn gadgets-btn-danger" type="button">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+            <span>Turn Off PC</span>
+          </button>
+        </div>
+      </div>
+      <div id="gadgetsBody" class="gadgets-body">
+        <div class="lights-loading">Loading gadget playtime…</div>
+      </div>
+    </section>
   </div>
 
   <!-- Cumulative Lock Modal -->
@@ -308,6 +339,30 @@
       <div class="modal-actions-row">
         <button id="lockUnlockBtn" class="modal-btn modal-btn-danger hidden" type="button">Unlock Now</button>
         <button id="lockDoneBtn" class="modal-btn modal-btn-primary" type="button">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gadget Shutdown / Countdown Modal -->
+  <div id="gadgetShutdownModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gadgetShutdownTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-title" id="gadgetShutdownTitle">Turn Off Denys's PC</div>
+        <button id="gadgetShutdownCloseBtn" class="modal-close-btn" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-status">
+        <div id="gadgetShutdownStatusMain" class="modal-status-main">Choose warning countdown or immediate shutdown</div>
+        <div class="modal-status-sub">Countdowns show top-center banners at 15m, 5m, and 1m before turning off</div>
+      </div>
+      <div class="modal-grid">
+        <button class="modal-btn modal-btn-dur" data-pc-shutdown="15m" type="button">15m Warning</button>
+        <button class="modal-btn modal-btn-dur" data-pc-shutdown="5m" type="button">5m Warning</button>
+        <button class="modal-btn modal-btn-dur" data-pc-shutdown="1m" type="button">1m Warning</button>
+        <button class="modal-btn modal-btn-danger" data-pc-shutdown="now" type="button">Turn Off Now</button>
+      </div>
+      <div class="modal-actions-row">
+        <button id="gadgetShutdownAbortBtn" class="modal-btn hidden" type="button">Cancel Active Countdown</button>
+        <button id="gadgetShutdownCancelModalBtn" class="modal-btn modal-btn-primary" type="button">Close</button>
       </div>
     </div>
   </div>
@@ -358,6 +413,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=55"></script>
+  <script src="app.js?v=56"></script>
 </body>
 </html>

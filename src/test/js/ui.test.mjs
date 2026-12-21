@@ -142,7 +142,68 @@ function buildSampleState(litCount = 2) {
     weather: { icon: 'partly', condition: 'Partly Cloudy', todayRainProb: 20 },
     balconyDoor: { open: false, mode: 'NORMAL', graceSeconds: 60 },
     intercom: { unreadCount: 0, latestUnread: null, recipients: [] },
-    lights: { litCount, totalCount: 4, anyLocked: false }
+    lights: { litCount, totalCount: 4, anyLocked: false },
+    gadgets: {
+      status: 'ACTIVE',
+      budgetTier: 'WARN',
+      anyOnline: true,
+      todayActiveSeconds: 6660,
+      todayPcOnSeconds: 6720,
+      dailyLimitSeconds: 7200,
+      effectiveLimitSeconds: 7200,
+      remainingSeconds: 540,
+      autoShutdownEnabled: true,
+      manualCountdownRemainingSec: null,
+      gpuLoadPct: 71,
+      gpuTempC: 68,
+      onlineDeviceCount: 1,
+      totalDeviceCount: 1
+    }
+  };
+}
+
+function buildSampleGadgetDetail(summaryOverride = null) {
+  const summary = summaryOverride || buildSampleState().gadgets;
+  return {
+    summary,
+    dailyLimitMinutes: 120,
+    bonusMinutesToday: 0,
+    autoShutdownEnabled: true,
+    manualShutdownAtEpochMs: null,
+    manualCountdownRemainingSec: null,
+    weekTotalSeconds: 55527,
+    weekDailyAvgSeconds: 7932,
+    weekSessionCount: 16,
+    peakDayLabel: 'Sat 19',
+    peakDaySeconds: 13770,
+    devices: [
+      {
+        id: 'i9-12900k',
+        name: 'Gaming PC',
+        kind: 'PC',
+        status: summary.status,
+        online: summary.anyOnline,
+        supportsShutdown: true,
+        supportsBanner: true,
+        todayActiveSeconds: summary.todayActiveSeconds,
+        todayOnSeconds: summary.todayPcOnSeconds,
+        todaySessionCount: 2,
+        gpuLoadPct: summary.gpuLoadPct,
+        gpuTempC: summary.gpuTempC,
+        todaySessions: [
+          { startEpochMs: 1, endEpochMs: 2, durationSeconds: 2288, avgLoadPct: 47.7, maxLoadPct: 82.0, ongoing: false, startLabel: '14:18', endLabel: '14:56' },
+          { startEpochMs: 3, endEpochMs: 4, durationSeconds: 4372, avgLoadPct: 55.1, maxLoadPct: 100.0, ongoing: true, startLabel: '16:02', endLabel: 'now' }
+        ],
+        todayTimeline: [
+          { type: 'ON', startEpochMs: 1, endEpochMs: 2, startHourFrac: 14.3, durationHourFrac: 0.63 },
+          { type: 'GAMING', startEpochMs: 3, endEpochMs: 4, startHourFrac: 16.03, durationHourFrac: 1.22 }
+        ]
+      }
+    ],
+    history: [
+      { date: '2026-12-20', dayLabel: 'Sun 20', today: false, gamingSeconds: 10373, pcOnSeconds: 10560, sessionCount: 1 },
+      { date: '2026-12-21', dayLabel: 'Today', today: true, gamingSeconds: summary.todayActiveSeconds, pcOnSeconds: summary.todayPcOnSeconds, sessionCount: 2 }
+    ]
   };
 }
 
@@ -382,6 +443,30 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
         currentLightsLit = parsedBody.state === 'ON' ? 4 : 0;
       }
       return { ok: true, json: async () => buildSampleLights(currentLightsLit) };
+    }
+    if (pathOnly.endsWith('gadgets')) {
+      const st = stateOverride ? stateOverride(buildSampleState(currentLightsLit)) : buildSampleState(currentLightsLit);
+      return { ok: true, json: async () => buildSampleGadgetDetail(st.gadgets) };
+    }
+    if (pathOnly.endsWith('gadgets/config')) {
+      const detail = buildSampleGadgetDetail();
+      if (parsedBody && typeof parsedBody.autoShutdownEnabled === 'boolean') {
+        detail.autoShutdownEnabled = parsedBody.autoShutdownEnabled;
+      }
+      if (parsedBody && typeof parsedBody.addBonusMinutes === 'number') {
+        detail.bonusMinutesToday += parsedBody.addBonusMinutes;
+      }
+      return { ok: true, json: async () => detail };
+    }
+    if (pathOnly.includes('/gadgets/') && pathOnly.endsWith('/shutdown')) {
+      const detail = buildSampleGadgetDetail();
+      if (parsedBody && parsedBody.mode === '15m') {
+        detail.manualCountdownRemainingSec = 900;
+      }
+      return { ok: true, json: async () => ({ ok: true, message: `Sent ${parsedBody?.mode || 'now'}`, detail }) };
+    }
+    if (pathOnly.includes('/gadgets/') && pathOnly.endsWith('/banner')) {
+      return { ok: true, json: async () => ({ ok: true, message: 'Banner sent', detail: buildSampleGadgetDetail() }) };
     }
     if (pathOnly.endsWith('audit')) {
       return { ok: true, status: 204, json: async () => ({}) };
@@ -1354,4 +1439,72 @@ test('SH-004 web & android embed: card-matched perimeter glow frame toggles clea
   app.elementsById.get('brandHomeBtn').dispatch('click');
   await app.flushMicrotasks();
   assert.equal(body.classList.contains('climate-frame-both'), false, 'Returning home must clear frame');
+});
+
+test('Denys gadget playtime: topbar PC icon reflects status colors/dot and opens Gadget Time view with countdown shutdown across panel and web', async () => {
+  for (const [label, htmlPath, jsPath] of [
+    ['panel', PANEL_HTML_PATH, PANEL_JS_PATH],
+    ['web', WEB_HTML_PATH, WEB_JS_PATH]
+  ]) {
+    const app = bootFrontend({ htmlPath, jsPath });
+    await app.flushMicrotasks();
+
+    const gadgetsBtn = app.elementsById.get('gadgetsBtn');
+    const gadgetsDot = app.elementsById.get('gadgetsDot');
+    const gadgetsView = app.elementsById.get('gadgetsView');
+    const controlsView = app.elementsById.get('controlsView');
+
+    assert.ok(gadgetsBtn, `${label}: #gadgetsBtn must exist`);
+    assert.equal(gadgetsBtn.classList.contains('pc-gaming-warn'), true, `${label}: ACTIVE + WARN should tint icon amber`);
+    assert.equal(gadgetsDot.classList.contains('dot-warn'), true, `${label}: live corner dot should be amber`);
+    assert.equal(gadgetsDot.classList.contains('dot-pulse'), true, `${label}: active session dot must pulse`);
+    assert.match(gadgetsBtn.title, /1h 51m today/, `${label}: tooltip shows formatted playtime`);
+
+    // Clicking computer icon opens Gadget Time view
+    gadgetsBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(gadgetsView.classList.contains('hidden'), false, `${label}: #gadgetsView becomes visible`);
+    assert.equal(controlsView.classList.contains('hidden'), true, `${label}: #controlsView hides`);
+    assert.equal(gadgetsBtn.classList.contains('pc-view-open'), true, `${label}: icon shows active open state`);
+    assert.match(app.elementsById.get('gadgetsBody').innerHTML, /1h 51m/, `${label}: renders today's hero duration`);
+    assert.match(app.elementsById.get('gadgetsBody').innerHTML, /15h 25m/, `${label}: renders 7-day rolling total`);
+
+    // Opening Turn Off PC modal and triggering 15m warning countdown
+    const powerOffBtn = app.elementsById.get('gadgetsPowerOffBtn');
+    const shutdownModal = app.elementsById.get('gadgetShutdownModal');
+    powerOffBtn.dispatch('click');
+    assert.equal(shutdownModal.classList.contains('hidden'), false, `${label}: shutdown modal opens`);
+
+    const btn15m = new FakeElement('button', '', 'modal-btn', { 'data-pc-shutdown': '15m' });
+    shutdownModal.dispatch('click', { target: btn15m });
+    await app.flushMicrotasks();
+    assert.equal(shutdownModal.classList.contains('hidden'), true, `${label}: modal closes after selection`);
+    const shutdownPost = app.fetchCalls.find(c => c.method === 'POST' && c.url.includes('gadgets/i9-12900k/shutdown'));
+    assert.ok(shutdownPost, `${label}: POSTs to gadgets/i9-12900k/shutdown`);
+    assert.deepEqual(shutdownPost.body, { mode: '15m' });
+
+    // Clicking computer icon again returns Home
+    gadgetsBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(gadgetsView.classList.contains('hidden'), true, `${label}: #gadgetsView closes`);
+    assert.equal(controlsView.classList.contains('hidden'), false, `${label}: #controlsView restores`);
+  }
+
+  // Offline PC state hides live dot and disables Turn Off PC button
+  const offApp = bootFrontend({
+    htmlPath: PANEL_HTML_PATH,
+    jsPath: PANEL_JS_PATH,
+    stateOverride: (s) => {
+      s.gadgets.status = 'OFFLINE';
+      s.gadgets.budgetTier = 'OK';
+      s.gadgets.anyOnline = false;
+      s.gadgets.todayActiveSeconds = 0;
+      return s;
+    }
+  });
+  await offApp.flushMicrotasks();
+  assert.equal(offApp.elementsById.get('gadgetsDot').classList.contains('hidden'), true);
+  offApp.elementsById.get('gadgetsBtn').dispatch('click');
+  await offApp.flushMicrotasks();
+  assert.equal(offApp.elementsById.get('gadgetsPowerOffBtn').disabled, true);
 });

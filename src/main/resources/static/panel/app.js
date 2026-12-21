@@ -96,6 +96,9 @@
     lightsPollTimer: null,
     lightsSliderDragging: false,
     lightsSliderTimers: {},
+    gadgetsSummary: null,
+    gadgetsDetail: null,
+    gadgetsPollTimer: null,
     weatherFetchedAt: 0,
     weatherLoading: false,
     outChartData: null,
@@ -132,6 +135,21 @@
     clockDate: document.getElementById('clockDate'),
     controlsView: document.getElementById('controlsView'),
     brandHomeBtn: document.getElementById('brandHomeBtn'),
+    gadgetsBtn: document.getElementById('gadgetsBtn'),
+    gadgetsDot: document.getElementById('gadgetsDot'),
+    gadgetsView: document.getElementById('gadgetsView'),
+    gadgetsStatusPill: document.getElementById('gadgetsStatusPill'),
+    gadgetsLiveTelemetry: document.getElementById('gadgetsLiveTelemetry'),
+    gadgetsAutoToggleBtn: document.getElementById('gadgetsAutoToggleBtn'),
+    gadgetsBonus15Btn: document.getElementById('gadgetsBonus15Btn'),
+    gadgetsCancelCountdownBtn: document.getElementById('gadgetsCancelCountdownBtn'),
+    gadgetsPowerOffBtn: document.getElementById('gadgetsPowerOffBtn'),
+    gadgetsBody: document.getElementById('gadgetsBody'),
+    gadgetShutdownModal: document.getElementById('gadgetShutdownModal'),
+    gadgetShutdownCloseBtn: document.getElementById('gadgetShutdownCloseBtn'),
+    gadgetShutdownStatusMain: document.getElementById('gadgetShutdownStatusMain'),
+    gadgetShutdownAbortBtn: document.getElementById('gadgetShutdownAbortBtn'),
+    gadgetShutdownCancelModalBtn: document.getElementById('gadgetShutdownCancelModalBtn'),
     tripBtn: document.getElementById('tripBtn'),
     lightsBtn: document.getElementById('lightsBtn'),
     screensaverBtn: document.getElementById('screensaverBtn'),
@@ -647,6 +665,10 @@
     if (d.lights && typeof d.lights.litCount === 'number') {
       state.lightsLitCount = d.lights.litCount;
       updateLightsButton();
+    }
+    if (d.gadgets) {
+      state.gadgetsSummary = d.gadgets;
+      updateGadgetsButton();
     }
 
     // Outdoor badge (P1): [svg] OUT 80°F (27°C) · 75% (21g)
@@ -2689,6 +2711,8 @@
   function openTripWeather() {
     if (state.activeTab === 'lights') {
       closeLights(true);
+    } else if (state.activeTab === 'gadgets') {
+      closeGadgets(true);
     }
     state.tripMode = true;
     state.weatherLocation = {
@@ -2708,6 +2732,7 @@
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     updateLightsButton();
     updateTripButton();
+    updateGadgetsButton();
     updateClimateFrame();
     renderCharts(true);
     auditUiAction('weather.trip', 'WEATHER', {
@@ -2721,6 +2746,8 @@
     const wasTrip = state.tripMode;
     if (state.activeTab === 'lights') {
       closeLights(true);
+    } else if (state.activeTab === 'gadgets') {
+      closeGadgets(true);
     }
     if (wasTrip) {
       resetWeatherToHome(true);
@@ -2740,6 +2767,7 @@
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     updateLightsButton();
     updateTripButton();
+    updateGadgetsButton();
     updateClimateFrame();
     renderCharts(wasTrip);
     auditUiAction('charts.open', 'CHARTS', {
@@ -2766,6 +2794,7 @@
     el.chartsGrid.innerHTML = '';
     updateLightsButton();
     updateTripButton();
+    updateGadgetsButton();
     updateClimateFrame();
   }
 
@@ -2886,12 +2915,15 @@
   function openLights() {
     if (state.activeTab === 'charts') {
       closeCharts(true);
+    } else if (state.activeTab === 'gadgets') {
+      closeGadgets(true);
     }
     state.activeTab = 'lights';
     el.controlsView.classList.add('hidden');
     el.lightsView.classList.remove('hidden');
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     updateLightsButton();
+    updateGadgetsButton();
     updateClimateFrame();
     if (state.lightsData) {
       renderLights();
@@ -2913,6 +2945,382 @@
       if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
     }
     updateLightsButton();
+    updateGadgetsButton();
+    updateClimateFrame();
+  }
+
+  function formatGadgetDuration(sec) {
+    const total = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+    return `${m}m`;
+  }
+
+  function updateGadgetsButton() {
+    if (!el.gadgetsBtn) return;
+    const isOpen = state.activeTab === 'gadgets';
+    const g = state.gadgetsSummary;
+    el.gadgetsBtn.classList.remove(
+      'pc-idle', 'pc-gaming-ok', 'pc-gaming-warn', 'pc-gaming-over',
+      'pc-offline-warn', 'pc-offline-over', 'pc-view-open'
+    );
+    if (el.gadgetsDot) {
+      el.gadgetsDot.className = 'pc-status-dot hidden';
+    }
+
+    if (isOpen) {
+      el.gadgetsBtn.classList.add('pc-view-open');
+    } else if (g) {
+      const tier = g.budgetTier || 'OK';
+      if (g.status === 'ACTIVE') {
+        if (tier === 'OVER') el.gadgetsBtn.classList.add('pc-gaming-over');
+        else if (tier === 'WARN') el.gadgetsBtn.classList.add('pc-gaming-warn');
+        else el.gadgetsBtn.classList.add('pc-gaming-ok');
+      } else if (g.status === 'IDLE') {
+        el.gadgetsBtn.classList.add('pc-idle');
+      } else if (tier === 'OVER') {
+        el.gadgetsBtn.classList.add('pc-offline-over');
+      } else if (tier === 'WARN') {
+        el.gadgetsBtn.classList.add('pc-offline-warn');
+      }
+    }
+
+    if (el.gadgetsDot && g && g.anyOnline) {
+      const tier = g.budgetTier || 'OK';
+      if (g.status === 'ACTIVE') {
+        const dotCls = tier === 'OVER' ? 'dot-over' : (tier === 'WARN' ? 'dot-warn' : 'dot-ok');
+        el.gadgetsDot.className = `pc-status-dot ${dotCls} dot-pulse`;
+      } else {
+        el.gadgetsDot.className = 'pc-status-dot dot-idle';
+      }
+    }
+
+    if (g) {
+      const played = formatGadgetDuration(g.todayActiveSeconds);
+      const statusTxt = g.status === 'ACTIVE'
+        ? `Playing${g.gpuLoadPct != null ? ` · GPU ${Math.round(g.gpuLoadPct)}%` : ''}`
+        : (g.status === 'IDLE' ? 'PC On · Idle' : 'Offline');
+      el.gadgetsBtn.title = `Denys Gadgets: ${played} today (${statusTxt})`;
+    }
+  }
+
+  function renderGadgets() {
+    if (!el.gadgetsBody) return;
+    const d = state.gadgetsDetail;
+    if (!d || !d.summary) {
+      el.gadgetsBody.innerHTML = '<div class="lights-loading">Loading gadget playtime…</div>';
+      return;
+    }
+    const s = d.summary;
+    state.gadgetsSummary = s;
+    updateGadgetsButton();
+
+    if (el.gadgetsStatusPill) {
+      if (s.status === 'ACTIVE') {
+        el.gadgetsStatusPill.textContent = s.budgetTier === 'OVER' ? 'PLAYING · OVER LIMIT' : 'PLAYING NOW';
+        el.gadgetsStatusPill.className = 'status-pill ' + (s.budgetTier === 'OVER' ? 'status-bad' : 'status-good');
+      } else if (s.status === 'IDLE') {
+        el.gadgetsStatusPill.textContent = 'PC ON · IDLE';
+        el.gadgetsStatusPill.className = 'status-pill status-cooling';
+      } else {
+        el.gadgetsStatusPill.textContent = 'OFFLINE';
+        el.gadgetsStatusPill.className = 'status-pill status-idle';
+      }
+    }
+
+    if (el.gadgetsLiveTelemetry) {
+      const parts = [];
+      if (s.gpuLoadPct != null) parts.push(`GPU ${Math.round(s.gpuLoadPct)}%`);
+      if (s.gpuTempC != null) parts.push(`${Math.round(s.gpuTempC)}°C`);
+      if (d.manualCountdownRemainingSec != null && d.manualCountdownRemainingSec > 0) {
+        parts.push(`Shutdown in ${formatGadgetDuration(d.manualCountdownRemainingSec)}`);
+      }
+      el.gadgetsLiveTelemetry.textContent = parts.join(' · ');
+    }
+
+    if (el.gadgetsAutoToggleBtn) {
+      el.gadgetsAutoToggleBtn.textContent = `Auto-Off: ${d.autoShutdownEnabled ? 'ON' : 'OFF'}`;
+      el.gadgetsAutoToggleBtn.classList.toggle('auto-on', Boolean(d.autoShutdownEnabled));
+    }
+    if (el.gadgetsCancelCountdownBtn) {
+      const hasCountdown = d.manualCountdownRemainingSec != null && d.manualCountdownRemainingSec > 0;
+      el.gadgetsCancelCountdownBtn.classList.toggle('hidden', !hasCountdown);
+      if (hasCountdown) {
+        el.gadgetsCancelCountdownBtn.textContent = `Cancel (${formatGadgetDuration(d.manualCountdownRemainingSec)})`;
+      }
+    }
+    if (el.gadgetsPowerOffBtn) {
+      el.gadgetsPowerOffBtn.disabled = !s.anyOnline;
+    }
+
+    const pc = (d.devices && d.devices[0]) || { todaySessions: [], todayTimeline: [] };
+    const effSec = Math.max(60, s.effectiveLimitSeconds || 7200);
+    const pct = Math.min(100, (s.todayActiveSeconds / effSec) * 100);
+    const barColor = s.budgetTier === 'OVER' ? '#ef4444' : (s.budgetTier === 'WARN' ? '#f59e0b' : '#4ade80');
+    const overSec = Math.max(0, s.todayActiveSeconds - effSec);
+    const remLabel = overSec > 0
+      ? `+${formatGadgetDuration(overSec)} over ${formatGadgetDuration(effSec)} limit`
+      : `${formatGadgetDuration(s.remainingSeconds)} left of ${formatGadgetDuration(effSec)}`;
+    const bonusTag = d.bonusMinutesToday > 0 ? ` (+${d.bonusMinutesToday}m bonus)` : '';
+
+    const sessions = Array.isArray(pc.todaySessions) ? [...pc.todaySessions].reverse() : [];
+    const latestSess = sessions.length > 0 ? sessions[0] : null;
+    const curEyebrow = latestSess ? (latestSess.ongoing ? 'ACTIVE SESSION' : 'LATEST SESSION') : 'SESSION';
+    const curSpan = latestSess ? `${latestSess.startLabel} – ${latestSess.endLabel}` : 'No sessions today';
+    const curDur = latestSess ? formatGadgetDuration(latestSess.durationSeconds) : '0m';
+    const curLoad = latestSess ? `avg ${Math.round(latestSess.avgLoadPct)}% · max ${Math.round(latestSess.maxLoadPct)}%` : 'PC idle / off';
+
+    const tlHtml = (pc.todayTimeline || []).map(b => {
+      const left = Math.max(0, Math.min(100, (b.startHourFrac / 24) * 100));
+      const width = Math.max(0.8, Math.min(100 - left, (b.durationHourFrac / 24) * 100));
+      const cls = b.type === 'GAMING' ? 'gadget-tl-gaming' : 'gadget-tl-on';
+      return `<div class="gadget-tl-block ${cls}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></div>`;
+    }).join('');
+
+    const sessRowsHtml = sessions.length === 0
+      ? '<div class="gadget-sub" style="text-align:center;padding:8px 0">No gaming sessions detected today</div>'
+      : sessions.map(sess => `
+        <div class="gadget-session-row">
+          <div class="gadget-session-left">
+            <span class="gadget-session-dot${sess.ongoing ? ' is-live' : ''}"></span>
+            <span>${escapeHtml(sess.startLabel)} – ${escapeHtml(sess.endLabel)}</span>
+          </div>
+          <div class="gadget-session-left">
+            <span class="gadget-sub">avg ${Math.round(sess.avgLoadPct)}% / max ${Math.round(sess.maxLoadPct)}%</span>
+            <strong>${formatGadgetDuration(sess.durationSeconds)}</strong>
+          </div>
+        </div>
+      `).join('');
+
+    const history = Array.isArray(d.history) ? d.history : [];
+    const maxHistSec = Math.max(effSec * 1.25, ...history.map(h => h.gamingSeconds || 0), 3600);
+    const limitLinePct = Math.min(100, (effSec / maxHistSec) * 100);
+    const weekHtml = history.map(h => {
+      const wPct = Math.min(100, ((h.gamingSeconds || 0) / maxHistSec) * 100);
+      const c = h.gamingSeconds >= effSec ? '#ef4444'
+        : (h.gamingSeconds >= effSec * 0.75 ? '#f59e0b' : (h.today ? '#4ade80' : '#38bdf8'));
+      return `
+        <div class="gadget-week-row">
+          <span class="gadget-week-day${h.today ? ' is-today' : ''}">${escapeHtml(h.dayLabel)}</span>
+          <div class="gadget-week-bar-wrap">
+            <div class="gadget-week-bar" style="width:${wPct.toFixed(1)}%;background:${c}"></div>
+            <div class="gadget-week-limit-line" style="left:${limitLinePct.toFixed(1)}%"></div>
+          </div>
+          <span class="gadget-week-val">${formatGadgetDuration(h.gamingSeconds)}</span>
+        </div>
+      `;
+    }).join('');
+
+    el.gadgetsBody.innerHTML = `
+      <div class="gadgets-kpi-grid">
+        <div class="gadget-card">
+          <div class="gadget-card-top">
+            <span>TODAY · GAMING</span>
+            <span>${pc.todaySessionCount || 0} session${pc.todaySessionCount === 1 ? '' : 's'}</span>
+          </div>
+          <div class="gadget-hero-row">
+            <span class="gadget-hero-val">${formatGadgetDuration(s.todayActiveSeconds)}</span>
+            <span class="gadget-sub">PC on ${formatGadgetDuration(s.todayPcOnSeconds)}</span>
+          </div>
+          <div class="gadget-progress-track">
+            <div class="gadget-progress-fill" style="width:${pct.toFixed(1)}%;background:${barColor}"></div>
+          </div>
+          <div class="gadget-limit-row">
+            <span>${escapeHtml(remLabel)}${escapeHtml(bonusTag)}</span>
+            <span class="gadget-limit-stepper">
+              <button class="gadget-mini-btn" data-gadget-limit="-15" type="button" title="Decrease daily limit by 15m">−</button>
+              <span>${formatGadgetDuration(d.dailyLimitMinutes * 60)}</span>
+              <button class="gadget-mini-btn" data-gadget-limit="15" type="button" title="Increase daily limit by 15m">+</button>
+            </span>
+          </div>
+        </div>
+
+        <div class="gadget-card">
+          <div class="gadget-card-top">
+            <span>${curEyebrow}</span>
+            <span>${escapeHtml(curSpan)}</span>
+          </div>
+          <div class="gadget-hero-row">
+            <span class="gadget-hero-val">${curDur}</span>
+            <span class="gadget-sub">${escapeHtml(curLoad)}</span>
+          </div>
+          <div class="gadget-limit-row">
+            <span>Device: ${escapeHtml(pc.name || 'Gaming PC')}</span>
+            <span>${s.anyOnline ? 'Online' : 'Offline'}</span>
+          </div>
+        </div>
+
+        <div class="gadget-card">
+          <div class="gadget-card-top">
+            <span>LAST 7 DAYS</span>
+            <span>${d.weekSessionCount || 0} sessions</span>
+          </div>
+          <div class="gadget-hero-row">
+            <span class="gadget-hero-val">${formatGadgetDuration(d.weekTotalSeconds)}</span>
+            <span class="gadget-sub">avg ${formatGadgetDuration(d.weekDailyAvgSeconds)}/d</span>
+          </div>
+          <div class="gadget-limit-row">
+            <span>Peak day</span>
+            <span>${escapeHtml(d.peakDayLabel || '--')} · ${formatGadgetDuration(d.peakDaySeconds)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="gadgets-lower-grid">
+        <div class="gadget-card">
+          <div class="gadget-card-top">
+            <span>TODAY TIMELINE (00:00 – 24:00)</span>
+            <span>i9-12900k</span>
+          </div>
+          <div class="gadget-timeline-track">
+            <div class="gadget-timeline-grid"><span></span><span></span><span></span><span></span></div>
+            ${tlHtml}
+          </div>
+          <div class="gadget-tl-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+          <div class="gadget-sessions-list">${sessRowsHtml}</div>
+          <div class="gadget-nudge-row">
+            <span class="gadget-sub">Quick banner:</span>
+            <div class="gadget-limit-stepper">
+              <button class="gadget-mini-btn" data-gadget-banner="15 minutes left" type="button">15m left</button>
+              <button class="gadget-mini-btn" data-gadget-banner="5 minutes left" type="button">5m left</button>
+              <button class="gadget-mini-btn" data-gadget-banner="Time for a break!" type="button">Break</button>
+              <button class="gadget-mini-btn" data-gadget-banner="Dinner is ready!" type="button">Dinner</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="gadget-card">
+          <div class="gadget-card-top">
+            <span>7-DAY HISTORY</span>
+            <span>dashed = limit</span>
+          </div>
+          <div class="gadget-week-list">${weekHtml}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  async function fetchGadgets() {
+    try {
+      const resp = await fetch('gadgets?days=7', { cache: 'no-store' });
+      if (resp.ok) {
+        state.gadgetsDetail = await resp.json();
+        if (state.activeTab === 'gadgets') {
+          renderGadgets();
+        } else if (state.gadgetsDetail && state.gadgetsDetail.summary) {
+          state.gadgetsSummary = state.gadgetsDetail.summary;
+          updateGadgetsButton();
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function updateGadgetsConfig(payload) {
+    try {
+      const resp = await fetch(`gadgets/config?requesterId=${encodeURIComponent(REQUESTER_ID)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (resp.ok) {
+        state.gadgetsDetail = await resp.json();
+        renderGadgets();
+      }
+    } catch (_) {}
+  }
+
+  async function sendGadgetShutdown(mode) {
+    try {
+      const resp = await fetch(`gadgets/i9-12900k/shutdown?requesterId=${encodeURIComponent(REQUESTER_ID)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode })
+      });
+      if (resp.ok) {
+        const res = await resp.json();
+        if (res.detail) {
+          state.gadgetsDetail = res.detail;
+          renderGadgets();
+        }
+        showToast(res.message || 'Command sent');
+      }
+    } catch (e) {
+      showToast('Failed to send PC command');
+    }
+  }
+
+  async function sendGadgetBannerMessage(message) {
+    try {
+      const resp = await fetch(`gadgets/i9-12900k/banner?requesterId=${encodeURIComponent(REQUESTER_ID)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message })
+      });
+      if (resp.ok) {
+        const res = await resp.json();
+        showToast(res.message || 'Banner sent');
+      }
+    } catch (_) {
+      showToast('Failed to send banner');
+    }
+  }
+
+  function openGadgetShutdownModal() {
+    if (!el.gadgetShutdownModal) return;
+    const d = state.gadgetsDetail;
+    const hasCountdown = d && d.manualCountdownRemainingSec != null && d.manualCountdownRemainingSec > 0;
+    if (el.gadgetShutdownStatusMain) {
+      el.gadgetShutdownStatusMain.textContent = hasCountdown
+        ? `Countdown active: shutting down in ${formatGadgetDuration(d.manualCountdownRemainingSec)}`
+        : 'Choose warning countdown or immediate shutdown';
+    }
+    if (el.gadgetShutdownAbortBtn) {
+      el.gadgetShutdownAbortBtn.classList.toggle('hidden', !hasCountdown);
+    }
+    el.gadgetShutdownModal.classList.remove('hidden');
+  }
+
+  function closeGadgetShutdownModal() {
+    if (el.gadgetShutdownModal) {
+      el.gadgetShutdownModal.classList.add('hidden');
+    }
+  }
+
+  function openGadgets() {
+    if (state.activeTab === 'charts') {
+      closeCharts(true);
+    } else if (state.activeTab === 'lights') {
+      closeLights(true);
+    }
+    state.activeTab = 'gadgets';
+    el.controlsView.classList.add('hidden');
+    if (el.gadgetsView) el.gadgetsView.classList.remove('hidden');
+    if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
+    updateLightsButton();
+    updateTripButton();
+    updateGadgetsButton();
+    updateClimateFrame();
+    if (state.gadgetsDetail) {
+      renderGadgets();
+    }
+    fetchGadgets();
+    clearInterval(state.gadgetsPollTimer);
+    state.gadgetsPollTimer = setInterval(fetchGadgets, 5000);
+    auditUiAction('gadgets.open', 'GADGETS');
+  }
+
+  function closeGadgets(keepHidden = false) {
+    clearInterval(state.gadgetsPollTimer);
+    state.gadgetsPollTimer = null;
+    closeGadgetShutdownModal();
+    if (el.gadgetsView) el.gadgetsView.classList.add('hidden');
+    if (!keepHidden) {
+      state.activeTab = 'controls';
+      el.controlsView.classList.remove('hidden');
+      if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
+    }
+    updateGadgetsButton();
     updateClimateFrame();
   }
 
@@ -3049,6 +3457,8 @@
         closeCharts();
       } else if (state.activeTab === 'lights') {
         closeLights();
+      } else if (state.activeTab === 'gadgets') {
+        closeGadgets();
       }
       renderScreensaverData();
       updateClimateFrame();
@@ -3156,9 +3566,64 @@
       } else if (state.activeTab === 'lights') {
         closeLights();
         auditUiAction('nav.home', 'NAV', { from: 'lights' });
+      } else if (state.activeTab === 'gadgets') {
+        closeGadgets();
+        auditUiAction('nav.home', 'NAV', { from: 'gadgets' });
       }
     });
   }
+  if (el.gadgetsBtn) {
+    el.gadgetsBtn.addEventListener('click', () => {
+      if (IS_EMBED_SCREENSAVER) return;
+      if (state.activeTab === 'gadgets') {
+        closeGadgets();
+        auditUiAction('nav.home', 'NAV', { from: 'gadgets' });
+      } else {
+        openGadgets();
+      }
+    });
+  }
+  el.gadgetsAutoToggleBtn?.addEventListener('click', () => {
+    const cur = state.gadgetsDetail ? Boolean(state.gadgetsDetail.autoShutdownEnabled) : true;
+    updateGadgetsConfig({ autoShutdownEnabled: !cur });
+  });
+  el.gadgetsBonus15Btn?.addEventListener('click', () => {
+    updateGadgetsConfig({ addBonusMinutes: 15 });
+    showToast('Added +15m bonus time for today');
+  });
+  el.gadgetsCancelCountdownBtn?.addEventListener('click', () => sendGadgetShutdown('cancel'));
+  el.gadgetsPowerOffBtn?.addEventListener('click', openGadgetShutdownModal);
+  el.gadgetShutdownCloseBtn?.addEventListener('click', closeGadgetShutdownModal);
+  el.gadgetShutdownCancelModalBtn?.addEventListener('click', closeGadgetShutdownModal);
+  el.gadgetShutdownAbortBtn?.addEventListener('click', () => {
+    closeGadgetShutdownModal();
+    sendGadgetShutdown('cancel');
+  });
+  el.gadgetShutdownModal?.addEventListener('click', (e) => {
+    if (e.target === el.gadgetShutdownModal) {
+      closeGadgetShutdownModal();
+      return;
+    }
+    const btn = e.target.closest('[data-pc-shutdown]');
+    if (btn) {
+      const mode = btn.getAttribute('data-pc-shutdown');
+      closeGadgetShutdownModal();
+      sendGadgetShutdown(mode);
+    }
+  });
+  el.gadgetsBody?.addEventListener('click', (e) => {
+    const limitBtn = e.target.closest('[data-gadget-limit]');
+    if (limitBtn) {
+      const delta = Number(limitBtn.getAttribute('data-gadget-limit')) || 0;
+      const base = (state.gadgetsDetail && state.gadgetsDetail.dailyLimitMinutes) || 120;
+      updateGadgetsConfig({ dailyLimitMinutes: Math.max(15, Math.min(720, base + delta)) });
+      return;
+    }
+    const bannerBtn = e.target.closest('[data-gadget-banner]');
+    if (bannerBtn) {
+      sendGadgetBannerMessage(bannerBtn.getAttribute('data-gadget-banner'));
+    }
+  });
   if (el.tripBtn) {
     el.tripBtn.addEventListener('click', () => {
       if (IS_EMBED_SCREENSAVER) return;
@@ -4204,11 +4669,13 @@
 
   function resetToHomeScreen() {
     closeLockModal();
+    closeGadgetShutdownModal();
     closeWeatherSearchMenu();
     closeRangeMenu();
     if (state.intercomOpen) closeIntercomModal();
     if (state.activeTab === 'charts') closeCharts();
     else if (state.activeTab === 'lights') closeLights();
+    else if (state.activeTab === 'gadgets') closeGadgets();
   }
   window.smarthouseResetHome = resetToHomeScreen;
 

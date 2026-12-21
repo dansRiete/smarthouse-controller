@@ -24,6 +24,7 @@ public class PanelAuditService {
     public static final String TYPE_LIGHTS = "panel.lights";
     public static final String TYPE_INTERCOM = "panel.intercom";
     public static final String TYPE_BALCONY = "panel.balcony";
+    public static final String TYPE_GADGET = "panel.gadget";
 
     private static final int MAX_ACTION_LEN = 64;
     private static final int MAX_DEVICE_LEN = 64;

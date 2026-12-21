@@ -4,6 +4,7 @@ import com.alexsoft.smarthouse.appliance.Appliance;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
 import com.alexsoft.smarthouse.appliance.ApplianceState;
 import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
+import com.alexsoft.smarthouse.appliance.GadgetPlaytimeService;
 import com.alexsoft.smarthouse.core.PanelAuditService;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
@@ -46,6 +47,7 @@ class PanelControllerTest {
   @Mock WeatherForecastService weatherForecastService;
   @Mock VoiceMessageService voiceMessageService;
   @Mock NodeRedLightsClient nodeRedLightsClient;
+  @Mock GadgetPlaytimeService gadgetPlaytimeService;
   @Mock PanelAuditService panelAuditService;
 
   @InjectMocks PanelController panelController;
@@ -493,5 +495,38 @@ class PanelControllerTest {
     PanelController.IndoorChartResponse shortResp = panelController.buildIndoorChart("temp", "15m", NOW);
     assertThat(shortResp.startEpochMs(), is(nowMs - 900_000L));
     assertThat(shortResp.stepSeconds(), is(5L));
+  }
+
+  @Test
+  void gadgetEndpoints_exposeSummaryInStateAndAuditConfigAndShutdown() {
+    GadgetPlaytimeService.GadgetSummaryView summary = new GadgetPlaytimeService.GadgetSummaryView(
+        "ACTIVE", "WARN", true, 6600L, 6700L, 7200L, 7200L, 600L, true, null, 72.0, 68.0, 1, 1);
+    when(applianceService.getAllAppliances()).thenReturn(List.of());
+    when(gadgetPlaytimeService.getSummary(NOW)).thenReturn(summary);
+
+    PanelController.PanelStateResponse stateResp = panelController.buildPanelState(NOW);
+    assertThat(stateResp.gadgets(), is(notNullValue()));
+    assertThat(stateResp.gadgets().status(), is("ACTIVE"));
+    assertThat(stateResp.gadgets().budgetTier(), is("WARN"));
+    assertThat(stateResp.gadgets().todayActiveSeconds(), is(6600L));
+
+    GadgetPlaytimeService.GadgetDetailResponse detail = new GadgetPlaytimeService.GadgetDetailResponse(
+        summary, 120, 0, true, null, null, 40_000L, 5_714L, 12, "Sat 19", 13_770L, List.of(), List.of());
+    when(gadgetPlaytimeService.triggerCountdownOrShutdown(eq("i9-12900k"), eq("15m"), any()))
+        .thenReturn(new GadgetPlaytimeService.GadgetActionResponse(true, "Sent 15m warning", detail));
+
+    HttpServletRequest req = mock(HttpServletRequest.class);
+    var actionResp = panelController.triggerGadgetShutdown(
+        "i9-12900k", new PanelController.GadgetShutdownRequest("15m"), "wall-panel", req);
+    assertThat(actionResp.getBody(), is(notNullValue()));
+    assertThat(actionResp.getBody().ok(), is(true));
+    verify(panelAuditService).recordAction(
+        eq(PanelAuditService.TYPE_GADGET),
+        eq("i9-12900k"),
+        eq("gadget.shutdown.15m"),
+        eq("wall-panel"),
+        eq(req),
+        any()
+    );
   }
 }

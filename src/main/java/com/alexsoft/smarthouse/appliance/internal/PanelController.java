@@ -4,6 +4,7 @@ import com.alexsoft.smarthouse.appliance.Appliance;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
 import com.alexsoft.smarthouse.appliance.ApplianceState;
 import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
+import com.alexsoft.smarthouse.appliance.GadgetPlaytimeService;
 import com.alexsoft.smarthouse.core.PanelAuditService;
 import com.alexsoft.smarthouse.core.util.TempUtils;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
@@ -16,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -60,6 +62,7 @@ public class PanelController {
     private final WeatherForecastService weatherForecastService;
     private final VoiceMessageService voiceMessageService;
     private final NodeRedLightsClient nodeRedLightsClient;
+    private final GadgetPlaytimeService gadgetPlaytimeService;
     private final PanelAuditService panelAuditService;
     private final TempUtils tempUtils = new TempUtils();
 
@@ -417,6 +420,101 @@ public class PanelController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/gadgets")
+    public ResponseEntity<GadgetPlaytimeService.GadgetDetailResponse> getGadgets(
+            @RequestParam(name = "days", defaultValue = "7") int days) {
+        if (gadgetPlaytimeService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
+        return ResponseEntity.ok(gadgetPlaytimeService.getDetail(days, getUtc()));
+    }
+
+    @PostMapping("/gadgets/config")
+    public ResponseEntity<GadgetPlaytimeService.GadgetDetailResponse> updateGadgetsConfig(
+            @RequestBody(required = false) GadgetConfigRequest body,
+            @RequestParam(name = "requesterId", required = false) String requesterId,
+            HttpServletRequest request) {
+        if (gadgetPlaytimeService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
+        LocalDateTime utc = getUtc();
+        GadgetConfigRequest req = body != null ? body : new GadgetConfigRequest(null, null, null, null);
+        GadgetPlaytimeService.GadgetDetailResponse detail = gadgetPlaytimeService.updateConfig(
+                req.dailyLimitMinutes(),
+                req.autoShutdownEnabled(),
+                req.addBonusMinutes(),
+                req.resetBonus(),
+                utc
+        );
+        if (panelAuditService != null) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            if (req.dailyLimitMinutes() != null) {
+                details.put("dailyLimitMinutes", req.dailyLimitMinutes());
+            }
+            if (req.autoShutdownEnabled() != null) {
+                details.put("autoShutdownEnabled", req.autoShutdownEnabled());
+            }
+            if (req.addBonusMinutes() != null) {
+                details.put("addBonusMinutes", req.addBonusMinutes());
+            }
+            if (req.resetBonus() != null) {
+                details.put("resetBonus", req.resetBonus());
+            }
+            panelAuditService.recordAction(PanelAuditService.TYPE_GADGET, "GADGETS", "gadget.config", requesterId, request, details);
+        }
+        return ResponseEntity.ok(detail);
+    }
+
+    @PostMapping("/gadgets/{deviceId}/shutdown")
+    public ResponseEntity<GadgetPlaytimeService.GadgetActionResponse> triggerGadgetShutdown(
+            @PathVariable("deviceId") String deviceId,
+            @RequestBody(required = false) GadgetShutdownRequest body,
+            @RequestParam(name = "requesterId", required = false) String requesterId,
+            HttpServletRequest request) {
+        if (gadgetPlaytimeService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
+        String mode = body != null && body.mode() != null ? body.mode() : "now";
+        LocalDateTime utc = getUtc();
+        GadgetPlaytimeService.GadgetActionResponse resp = gadgetPlaytimeService.triggerCountdownOrShutdown(deviceId, mode, utc);
+        if (panelAuditService != null) {
+            panelAuditService.recordAction(
+                    PanelAuditService.TYPE_GADGET,
+                    deviceId,
+                    "gadget.shutdown." + mode,
+                    requesterId,
+                    request,
+                    Map.of("ok", resp.ok(), "message", resp.message())
+            );
+        }
+        return ResponseEntity.ok(resp);
+    }
+
+    @PostMapping("/gadgets/{deviceId}/banner")
+    public ResponseEntity<GadgetPlaytimeService.GadgetActionResponse> sendGadgetBanner(
+            @PathVariable("deviceId") String deviceId,
+            @RequestBody(required = false) GadgetBannerRequest body,
+            @RequestParam(name = "requesterId", required = false) String requesterId,
+            HttpServletRequest request) {
+        if (gadgetPlaytimeService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
+        String msg = body != null ? body.message() : null;
+        LocalDateTime utc = getUtc();
+        GadgetPlaytimeService.GadgetActionResponse resp = gadgetPlaytimeService.sendCustomBanner(deviceId, msg, utc);
+        if (panelAuditService != null) {
+            panelAuditService.recordAction(
+                    PanelAuditService.TYPE_GADGET,
+                    deviceId,
+                    "gadget.banner",
+                    requesterId,
+                    request,
+                    Map.of("ok", resp.ok(), "message", msg != null ? msg : "")
+            );
+        }
+        return ResponseEntity.ok(resp);
+    }
+
     private void auditLightsAction(Map<String, Object> payload,
                                    Object trigger,
                                    String requesterId,
@@ -481,6 +579,7 @@ public class PanelController {
         WeatherSummaryView weather = buildWeatherSummary();
         VoiceMessageService.IntercomSummary intercom = voiceMessageService != null ? voiceMessageService.getSummary() : null;
         LightsSummaryView lights = nodeRedLightsClient != null ? nodeRedLightsClient.getSummary() : null;
+        GadgetPlaytimeService.GadgetSummaryView gadgets = gadgetPlaytimeService != null ? gadgetPlaytimeService.getSummary(utc) : null;
         Double dehPowerWatts = resolveDehPowerWatts(deh, utc);
         boolean dehBucketFullSuspected = isDehBucketFullSuspected(deh, dehPowerWatts, utc);
         BalconyDoorView balconyDoor = buildBalconyDoorView(utc);
@@ -496,7 +595,8 @@ public class PanelController {
                 balconyDoor,
                 weather,
                 intercom,
-                lights
+                lights,
+                gadgets
         );
     }
 
@@ -731,6 +831,24 @@ public class PanelController {
     ) {
     }
 
+    public record GadgetConfigRequest(
+            Integer dailyLimitMinutes,
+            Boolean autoShutdownEnabled,
+            Integer addBonusMinutes,
+            Boolean resetBonus
+    ) {
+    }
+
+    public record GadgetShutdownRequest(
+            String mode
+    ) {
+    }
+
+    public record GadgetBannerRequest(
+            String message
+    ) {
+    }
+
     public record PanelStateResponse(
             LocalDateTime serverTimeUtc,
             LocalDateTime serverTimeLocal,
@@ -742,7 +860,8 @@ public class PanelController {
             BalconyDoorView balconyDoor,
             WeatherSummaryView weather,
             VoiceMessageService.IntercomSummary intercom,
-            LightsSummaryView lights
+            LightsSummaryView lights,
+            GadgetPlaytimeService.GadgetSummaryView gadgets
     ) {
     }
 

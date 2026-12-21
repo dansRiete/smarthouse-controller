@@ -22,7 +22,9 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -216,6 +218,77 @@ public class InfluxRepository {
         } catch (Exception e) {
             LOGGER.error("Failed to save IndicationV3 to InfluxDB: {}", indication, e);
         }
+    }
+
+    /**
+     * Builds the Flux query for Denys's PC GPU load samples (mirrors ~/Scripts/playtime.py).
+     */
+    public String buildPcGpuLoadFlux(String publisherId, Instant startUtc, Instant stopUtc) {
+        String bucket = influxDbBucket != null ? influxDbBucket : "smarthouse-bucket";
+        String startIso = DateTimeFormatter.ISO_INSTANT.format(startUtc);
+        String stopIso = DateTimeFormatter.ISO_INSTANT.format(stopUtc);
+        return "from(bucket: \"" + bucket + "\")\n"
+                + "  |> range(start: time(v: \"" + startIso + "\"), stop: time(v: \"" + stopIso + "\"))\n"
+                + "  |> filter(fn: (r) => r[\"publisher_id\"] == \"" + publisherId + "\")\n"
+                + "  |> filter(fn: (r) => r[\"_field\"] == \"load\" or r[\"_field\"] == \"load_percentage\")\n"
+                + "  |> filter(fn: (r) => r[\"location_id\"] == \"pc-gpu\" or r[\"location_id\"] == \"PC-GPU_Core_Load\")\n"
+                + "  |> filter(fn: (r) => r[\"unit\"] == \"%\" or r[\"unit\"] == \"val\")\n"
+                + "  |> keep(columns: [\"_time\", \"_value\"])\n"
+                + "  |> yield(name: \"raw\")\n";
+    }
+
+    public List<IndicationServiceV3.TimeSeriesPoint> queryPcGpuLoadPoints(String publisherId, Instant startUtc, Instant stopUtc) {
+        List<IndicationServiceV3.TimeSeriesPoint> out = new ArrayList<>();
+        if (influxDBClient == null || publisherId == null || startUtc == null || stopUtc == null || !stopUtc.isAfter(startUtc)) {
+            return out;
+        }
+        try {
+            List<FluxTable> tables = influxDBClient.getQueryApi().query(buildPcGpuLoadFlux(publisherId, startUtc, stopUtc), influxDbOrg);
+            for (FluxTable table : tables) {
+                for (FluxRecord record : table.getRecords()) {
+                    Instant time = record.getTime();
+                    Object value = record.getValue();
+                    if (time == null || !(value instanceof Number num)) {
+                        continue;
+                    }
+                    double v = num.doubleValue();
+                    if (Double.isFinite(v)) {
+                        out.add(new IndicationServiceV3.TimeSeriesPoint(time.toEpochMilli(), v));
+                    }
+                }
+            }
+            out.sort(Comparator.comparingLong(IndicationServiceV3.TimeSeriesPoint::epochMs));
+        } catch (Exception e) {
+            LOGGER.error("Failed to query PC GPU load points for {} from InfluxDB", publisherId, e);
+        }
+        return out;
+    }
+
+    public Double queryLatestPcGpuTemp(String publisherId) {
+        if (influxDBClient == null || publisherId == null) {
+            return null;
+        }
+        String bucket = influxDbBucket != null ? influxDbBucket : "smarthouse-bucket";
+        String flux = "from(bucket: \"" + bucket + "\")\n"
+                + "  |> range(start: -5m)\n"
+                + "  |> filter(fn: (r) => r[\"publisher_id\"] == \"" + publisherId + "\")\n"
+                + "  |> filter(fn: (r) => r[\"_field\"] == \"temp\")\n"
+                + "  |> filter(fn: (r) => r[\"location_id\"] == \"PC-GPU_Core\" or r[\"location_id\"] == \"pc-gpu\")\n"
+                + "  |> last()\n"
+                + "  |> keep(columns: [\"_value\"])\n";
+        try {
+            List<FluxTable> tables = influxDBClient.getQueryApi().query(flux, influxDbOrg);
+            for (FluxTable table : tables) {
+                for (FluxRecord record : table.getRecords()) {
+                    if (record.getValue() instanceof Number num && Double.isFinite(num.doubleValue())) {
+                        return num.doubleValue();
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOGGER.debug("Failed to query latest PC GPU temp for {}: {}", publisherId, e.getMessage());
+        }
+        return null;
     }
 
 }

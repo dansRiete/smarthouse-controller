@@ -67,4 +67,18 @@ class InfluxRepositoryTest {
     InfluxRepository repository = new InfluxRepository(null);
     assertThat(repository.queryIndoorSeries("temp", 3600L, 15L)).isEmpty();
   }
+
+  @Test
+  void buildPcGpuLoadFlux_matchesPlaytimeScriptFilters() {
+    InfluxRepository repository = new InfluxRepository(null);
+    java.time.Instant start = java.time.Instant.parse("2026-12-21T05:00:00Z");
+    java.time.Instant stop = java.time.Instant.parse("2026-12-21T22:00:00Z");
+
+    String flux = repository.buildPcGpuLoadFlux("i9-12900k", start, stop);
+    assertThat(flux).contains("r[\"publisher_id\"] == \"i9-12900k\"");
+    assertThat(flux).contains("PC-GPU_Core_Load");
+    assertThat(flux).contains("pc-gpu");
+    assertThat(flux).contains("load_percentage");
+    assertThat(repository.queryPcGpuLoadPoints("i9-12900k", start, stop)).isEmpty();
+  }
 }

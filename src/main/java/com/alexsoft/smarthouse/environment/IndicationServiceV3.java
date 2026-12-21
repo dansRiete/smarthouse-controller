@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayDeque;
 import java.util.Comparator;
@@ -358,6 +359,20 @@ public class IndicationServiceV3 {
         lastVentilatedMissUntilCache.remove(locationId);
         lastVentilatedCache.merge(locationId, utcTime,
                 (existing, incoming) -> incoming.isBefore(existing) ? existing : incoming);
+    }
+
+    public List<TimeSeriesPoint> findPcGpuLoadPoints(String publisherId, Instant startUtc, Instant stopUtc) {
+        if (influxRepository.isEmpty() || publisherId == null || startUtc == null || stopUtc == null) {
+            return List.of();
+        }
+        return influxRepository.get().queryPcGpuLoadPoints(publisherId, startUtc, stopUtc);
+    }
+
+    public Double findLatestPcGpuTemp(String publisherId) {
+        if (influxRepository.isEmpty() || publisherId == null) {
+            return null;
+        }
+        return influxRepository.get().queryLatestPcGpuTemp(publisherId);
     }
 
     private static String cacheKey(String locationId, String measurementType) {
