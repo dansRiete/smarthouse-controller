@@ -450,7 +450,7 @@ html, body {
   gap: 2px;
 }
 
-.weather-card.expanded .wx-search-wrap {
+.weather-card.expanded:not(.trip-mode) .wx-search-wrap {
   display: none;
 }
 

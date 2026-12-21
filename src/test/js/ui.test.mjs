@@ -301,12 +301,13 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
     if (pathOnly.endsWith('weather/chart')) {
       const isRemote = url.includes('lat=');
       const is16 = url.includes('forecastDays=16');
+      const isInnsbruck = url.includes('lat=47.2692');
       const nowMs = Date.parse('2026-12-19T23:00:00Z');
       return {
         ok: true,
         json: async () => ({
-          locationName: isRemote ? 'Bolzano, IT' : 'Hollywood, FL',
-          timezone: isRemote ? 'Europe/Rome' : 'America/New_York',
+          locationName: isInnsbruck ? 'Innsbruck, AT' : (isRemote ? 'Bolzano, IT' : 'Hollywood, FL'),
+          timezone: isInnsbruck ? 'Europe/Vienna' : (isRemote ? 'Europe/Rome' : 'America/New_York'),
           nowEpochMs: nowMs,
           nowLabel: isRemote ? '3:25 PM' : '6:00 PM',
           startEpochMs: nowMs - 48 * 3600000,
@@ -325,6 +326,23 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
       };
     }
     if (pathOnly.endsWith('weather/search')) {
+      if (url.toLowerCase().includes('inns')) {
+        return {
+          ok: true,
+          json: async () => ([
+            {
+              name: 'Innsbruck',
+              admin1: 'Tyrol',
+              country: 'Austria',
+              countryCode: 'AT',
+              latitude: 47.2692,
+              longitude: 11.4041,
+              timezone: 'Europe/Vienna',
+              displayName: 'Innsbruck, AT'
+            }
+          ])
+        };
+      }
       return {
         ok: true,
         json: async () => ([
@@ -343,7 +361,12 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
     }
     if (pathOnly.endsWith('weather')) {
       const wx = buildSampleWeather();
-      if (url.includes('lat=')) {
+      if (url.includes('lat=47.2692')) {
+        wx.locationName = 'Innsbruck, AT';
+        wx.localTime = '3:25 PM';
+        wx.current.condition = 'Alpine Snow';
+        wx.current.tempC = -1.2;
+      } else if (url.includes('lat=')) {
         wx.locationName = 'Bolzano, IT';
         wx.localTime = '3:25 PM';
         wx.current.condition = 'Light Snow';
@@ -468,7 +491,7 @@ test('HTML and JS DOM IDs stay in sync for both panel and web', () => {
     assert.ok(!html.includes('Outside matches target — open windows'), `${name}: fresh-air banner must not use em-dash`);
     assert.ok(!/\.wx-day-row\s*\{[^}]*margin:\s*0\s+-/s.test(css), `${name}: .wx-day-row must not use negative horizontal margin`);
     assert.match(css, /\.wx-daily-expanded\s*\{[^}]*overflow-x:\s*hidden/s, `${name}: .wx-daily-expanded should hide horizontal overflow`);
-    assert.match(css, /\.weather-card\.expanded\s+\.wx-search-wrap\s*\{[^}]*display:\s*none/s, `${name}: expanded 16-day weather should hide search bar`);
+    assert.match(css, /\.weather-card\.expanded:not\(\.trip-mode\)\s+\.wx-search-wrap\s*\{[^}]*display:\s*none/s, `${name}: non-trip expanded 16-day weather should hide search bar while trip mode keeps it visible`);
     assert.ok(!htmlIds.has('chartsBackBtn'), `${name}: chartsBackBtn should stay removed`);
     assert.ok(!htmlIds.has('lightsBadge'), `${name}: lightsBadge should stay removed`);
   }
@@ -865,6 +888,7 @@ for (const [name, htmlPath, jsPath] of [
     assert.equal(chartsView.classList.contains('hidden'), false);
     assert.equal(controlsView.classList.contains('hidden'), true);
     assert.equal(weatherCard.classList.contains('expanded'), true);
+    assert.equal(weatherCard.classList.contains('trip-mode'), true, `${name}: #weatherCard should have trip-mode class so search bar stays visible`);
 
     const wxFetch = app.fetchCalls.find(c => c.url.includes('weather?') && c.url.includes('lat=46.4983'));
     assert.ok(wxFetch, `${name}: should fetch Bolzano weather forecast`);
@@ -918,6 +942,74 @@ for (const [name, htmlPath, jsPath] of [
     assert.equal(tripBtn.classList.contains('trip-active'), false);
     assert.equal(chartsView.classList.contains('hidden'), true);
     assert.equal(controlsView.classList.contains('hidden'), false);
+  });
+
+  test(`${name}: searching another location on the trip page keeps Dec 25 – Jan 4 highlight, 16-day chart, and Bolzano reset`, async () => {
+    const app = bootFrontend({ htmlPath, jsPath });
+    await app.flushMicrotasks();
+
+    const tripBtn = app.elementsById.get('tripBtn');
+    const weatherCard = app.elementsById.get('weatherCard');
+    const weatherBody = app.elementsById.get('weatherBody');
+    const searchInput = app.elementsById.get('weatherSearchInput');
+    const searchMenu = app.elementsById.get('weatherSearchMenu');
+    const homeBtn = app.elementsById.get('weatherHomeBtn');
+
+    // Open Trip view -> Bolzano, IT
+    tripBtn.dispatch('click');
+    await app.flushMicrotasks();
+
+    assert.equal(weatherCard.classList.contains('trip-mode'), true);
+    assert.match(searchInput.placeholder, /Bolzano, IT · Search…/);
+    assert.doesNotMatch(weatherBody.innerHTML, /data-wx-trip-reset="1"/, `${name}: Bolzano reset button should not show when already on Bolzano`);
+
+    // Search for Innsbruck while in Trip mode
+    searchInput.value = 'Inns';
+    searchInput.dispatch('input');
+    app.runTimersByDelay(250);
+    await app.flushMicrotasks();
+
+    assert.equal(searchMenu.classList.contains('hidden'), false);
+    assert.match(searchMenu.innerHTML, /Innsbruck/);
+
+    const pickTarget = new FakeElement('button', '', 'wx-dd-item', { 'data-wx-pick': '0' });
+    searchMenu.dispatch('click', { target: pickTarget });
+    await app.flushMicrotasks();
+
+    // Still in trip mode with Dec 25 – Jan 4 filtered days, 16-day chart, and updated banner
+    assert.equal(tripBtn.classList.contains('trip-active'), true, `${name}: trip button stays active after searching another city`);
+    assert.equal(weatherCard.classList.contains('trip-mode'), true, `${name}: trip-mode class stays active`);
+    assert.equal(weatherCard.classList.contains('expanded'), true, `${name}: expanded trip days list stays active`);
+    assert.match(searchInput.placeholder, /Innsbruck, AT · Search…/);
+    assert.match(weatherBody.innerHTML, /INNSBRUCK, AT · DEC 25 – JAN 4/);
+    assert.match(weatherBody.innerHTML, /data-wx-trip-reset="1"/, `${name}: Bolzano reset button should appear for other cities`);
+    assert.doesNotMatch(weatherBody.innerHTML, /data-wx-day="0"/, `${name}: should keep Dec 25 – Jan 4 day filter`);
+    assert.match(weatherBody.innerHTML, /data-wx-day="7"/);
+    assert.match(weatherBody.innerHTML, /data-wx-day="15"/);
+    assert.ok(
+      app.fetchCalls.some(c => c.url.includes('weather?lat=47.2692')),
+      `${name}: should fetch Innsbruck weather forecast`
+    );
+    assert.ok(
+      app.fetchCalls.some(c => c.url.includes('weather/chart?') && c.url.includes('forecastDays=16') && c.url.includes('lat=47.2692')),
+      `${name}: should fetch 16-day chart for Innsbruck to keep highlighted trip period`
+    );
+
+    // Click Bolzano reset button -> returns to Bolzano while staying in trip mode
+    weatherCard.dispatch('click', {
+      target: { closest: (sel) => sel === '[data-wx-trip-reset]' ? {} : null }
+    });
+    await app.flushMicrotasks();
+    assert.equal(tripBtn.classList.contains('trip-active'), true);
+    assert.match(weatherBody.innerHTML, /BOLZANO, IT · DEC 25 – JAN 4/);
+    assert.doesNotMatch(weatherBody.innerHTML, /data-wx-trip-reset="1"/);
+
+    // Click Home button in search bar -> exits trip mode back to home weather
+    homeBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(tripBtn.classList.contains('trip-active'), false, `${name}: Home button exits trip mode`);
+    assert.equal(weatherCard.classList.contains('trip-mode'), false);
+    assert.equal(weatherCard.classList.contains('expanded'), false);
   });
 
   test(`${name}: indoor charts (temp/ah/co2) render native canvas with zero iframes, 5s silent polling, and clean stop`, async () => {

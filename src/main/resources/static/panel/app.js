@@ -1261,7 +1261,9 @@
       el.weatherLocBar.classList.toggle('remote', isRemote);
     }
     if (el.weatherSearchInput) {
-      el.weatherSearchInput.placeholder = isRemote ? loc.displayName : `${homeName} · Search…`;
+      el.weatherSearchInput.placeholder = isRemote
+        ? (state.tripMode ? `${loc.displayName} · Search…` : loc.displayName)
+        : `${homeName} · Search…`;
     }
     const hasQuery = Boolean(el.weatherSearchInput && el.weatherSearchInput.value.trim().length > 0);
     if (el.weatherSearchClearBtn) {
@@ -1391,9 +1393,16 @@
     endIso: '2027-01-04',
     startEpochMs: Date.parse('2026-12-25T00:00:00+01:00'),
     endEpochMs: Date.parse('2027-01-04T23:59:59+01:00'),
+    periodLabel: 'DEC 25 – JAN 4',
     bannerLabel: 'BOLZANO, IT · DEC 25 – JAN 4',
     chartBandLabel: 'Trip · Dec 25–Jan 4'
   };
+
+  function isBolzanoTripLocation(loc) {
+    if (!loc) return false;
+    return Math.abs(Number(loc.lat) - BOLZANO_TRIP.lat) < 0.01
+      && Math.abs(Number(loc.lon) - BOLZANO_TRIP.lon) < 0.01;
+  }
 
   function selectWeatherLocation(loc) {
     if (!loc) return;
@@ -1403,10 +1412,14 @@
       lon: Number(loc.longitude != null ? loc.longitude : loc.lon),
       timezone: loc.timezone || 'auto'
     };
-    state.tripMode = false;
+    const keepTrip = Boolean(state.tripMode);
+    state.tripMode = keepTrip;
     state.weatherLocation = chosen;
     state.weatherForecast = null;
     state.weatherSelectedDayIdx = 0;
+    if (keepTrip) {
+      state.weatherExpanded = true;
+    }
     updateTripButton();
     saveRecentWeatherLocation(chosen);
     if (el.weatherSearchInput) {
@@ -1429,7 +1442,11 @@
 
   function resetWeatherToHome(silent = false) {
     const wasRemote = Boolean(state.weatherLocation);
+    const wasTrip = Boolean(state.tripMode);
     state.tripMode = false;
+    if (wasTrip) {
+      state.weatherExpanded = false;
+    }
     state.weatherLocation = null;
     state.weatherForecast = state.homeWeatherForecast;
     state.weatherSelectedDayIdx = 0;
@@ -1548,13 +1565,15 @@
 
     if (expanded) {
       const tripPlaneSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>';
+      const tripLocName = (state.weatherLocation && state.weatherLocation.displayName)
+        || wx.locationName
+        || BOLZANO_TRIP.displayName;
+      const tripBannerText = `${tripLocName.toUpperCase()} · ${BOLZANO_TRIP.periodLabel}`;
+      const showTripReset = state.tripMode && !isBolzanoTripLocation(state.weatherLocation);
       const tripHdrHtml = state.tripMode
         ? `<div class="wx-trip-hdr">
-             <span class="wx-trip-title">${tripPlaneSvg}<span>${escapeHtml(BOLZANO_TRIP.bannerLabel)}</span></span>
-             <span class="wx-trip-meta">
-               ${wx.localTime ? `<span class="wx-loc-time">${escapeHtml(wx.localTime)}</span>` : ''}
-               <button type="button" class="wx-home-btn" data-wx-trip-home="1">Home</button>
-             </span>
+             <span class="wx-trip-title">${tripPlaneSvg}<span>${escapeHtml(tripBannerText)}</span></span>
+             ${showTripReset ? '<span class="wx-trip-meta"><button type="button" class="wx-home-btn" data-wx-trip-reset="1">Bolzano</button></span>' : ''}
            </div>`
         : '';
       const expandFooterHtml = state.tripMode
@@ -1684,6 +1703,7 @@
     if (card) {
       const canExpand = Boolean(state.weatherForecast && (state.weatherForecast.daily || []).length > 5);
       card.classList.toggle('expanded', Boolean(state.weatherExpanded && canExpand));
+      card.classList.toggle('trip-mode', Boolean(state.tripMode));
       const target = el.weatherBody || card;
       target.innerHTML = buildWeatherCardHtml(state.weatherForecast);
       syncWeatherSearchBar();
@@ -1889,9 +1909,10 @@
     if (!data) return;
     if (titleEl) {
       if (state.tripMode) {
+        const tripName = data.locationName || (state.weatherLocation && state.weatherLocation.displayName) || BOLZANO_TRIP.displayName;
         titleEl.textContent = isWindMode
-          ? `${data.locationName || BOLZANO_TRIP.displayName} · Wind (Dec 25 – Jan 4)`
-          : `${data.locationName || BOLZANO_TRIP.displayName} · Trip (Dec 25 – Jan 4)`;
+          ? `${tripName} · Wind (Dec 25 – Jan 4)`
+          : `${tripName} · Trip (Dec 25 – Jan 4)`;
       } else if (isWindMode) {
         titleEl.textContent = `${data.locationName || 'Outdoor'} · Wind (+${data.forecastDays || 5}d)`;
       } else {
@@ -3332,6 +3353,10 @@
   });
 
   el.weatherCard.addEventListener('click', (e) => {
+    if (e.target.closest('[data-wx-trip-reset]')) {
+      selectWeatherLocation(BOLZANO_TRIP);
+      return;
+    }
     if (e.target.closest('[data-wx-trip-home]')) {
       state.weatherExpanded = false;
       resetWeatherToHome(false);
