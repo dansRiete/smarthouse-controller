@@ -10,7 +10,7 @@
   <title>SmartHouse Panel</title>
   <link rel="icon" type="image/png" href="logo.png?v=1">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=56">
+  <link rel="stylesheet" href="style.css?v=57">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -345,14 +345,25 @@
   <!-- OLED Ambient Screensaver -->
   <div id="screensaverOverlay" class="screensaver hidden" aria-label="Tap to wake">
     <div id="ssWidget" class="ss-widget">
-      <span id="ssTemp" class="ss-temp">--.-</span>
-      <span id="ssAirDot" class="ss-air-dot" aria-label="Air quality"></span>
+      <div class="ss-top-row">
+        <span id="ssTemp" class="ss-temp">--.-</span>
+        <span id="ssAirDot" class="ss-air-dot" aria-label="Air quality"></span>
+      </div>
+      <div id="ssHystBar" class="hyst-bar hyst-bar-ac ss-hyst-bar">
+        <span id="ssLowDelta" class="hyst-delta delta-ac hidden"></span>
+        <span id="ssOffAtLabel" class="hyst-end">--°</span>
+        <div class="hyst-track">
+          <div id="ssHystIndicator" class="hyst-indicator ind-ac hidden" style="left:50%"><svg viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path d="M1 1.5L9.5 6 1 10.5 3.4 6z"/></svg></div>
+        </div>
+        <span id="ssOnAtLabel" class="hyst-end">--°</span>
+        <span id="ssHighDelta" class="hyst-delta delta-ac hidden"></span>
+      </div>
     </div>
   </div>
 
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=64"></script>
+  <script src="app.js?v=65"></script>
 </body>
 </html>

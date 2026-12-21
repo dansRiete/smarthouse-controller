@@ -2253,6 +2253,8 @@ body.embed-android .home-charts-section {
   }
   .charts-view.out-split .weather-card {
     order: 2;
+    align-self: stretch;
+    width: 100%;
   }
   .charts-view.out-split .charts-grid {
     order: 3;
@@ -2270,7 +2272,7 @@ body.embed-android .home-charts-section {
   .wx-day-row,
   .weather-card.expanded .wx-day-row,
   .wx-col-hdr {
-    grid-template-columns: 44px 18px 34px 25px 1fr 25px 28px 32px;
+    grid-template-columns: 48px 18px 34px 25px 1fr 25px 28px 32px;
     gap: 4px;
   }
 }
@@ -3791,5 +3793,71 @@ body.embed-android .voice-banner {
   .lamp-pct,
   .lamp-switch-row {
     font-size: 0.64rem;
+  }
+}
+
+/* Portrait Mobile View: Full-Width OUT Bar Below Topbar */
+@media (max-width: 600px) and (orientation: portrait) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 7px;
+  }
+
+  .topbar-right,
+  body.embed-android .topbar-right {
+    width: 100%;
+    flex-wrap: wrap;
+    row-gap: 7px;
+  }
+
+  body.embed-android .android-menu-btn {
+    order: 1;
+    margin-right: 0;
+  }
+
+  body.embed-android .conn-group {
+    order: 2;
+    margin-right: auto;
+  }
+
+  body.embed-android #tripBtn {
+    order: 3;
+  }
+
+  body.embed-android #lightsBtn {
+    order: 4;
+  }
+
+  body.embed-android #intercomBtn {
+    order: 5;
+  }
+
+  body.embed-android #unitToggleBtn {
+    order: 6;
+  }
+
+  #outdoorBadge,
+  body.embed-android #outdoorBadge {
+    order: 10;
+    flex: 1 0 100%;
+    width: 100%;
+    border-radius: 11px;
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  #outdoorBadge::after,
+  body.embed-android #outdoorBadge::after {
+    content: 'Forecast ›';
+    margin-left: auto;
+    color: rgba(56, 189, 248, 0.85);
+    font-size: 0.75rem;
+    font-weight: 500;
+    flex-shrink: 0;
   }
 }

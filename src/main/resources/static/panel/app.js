@@ -253,6 +253,12 @@
     ssWidget: document.getElementById('ssWidget'),
     ssTemp: document.getElementById('ssTemp'),
     ssAirDot: document.getElementById('ssAirDot'),
+    ssHystBar: document.getElementById('ssHystBar'),
+    ssOffAtLabel: document.getElementById('ssOffAtLabel'),
+    ssOnAtLabel: document.getElementById('ssOnAtLabel'),
+    ssLowDelta: document.getElementById('ssLowDelta'),
+    ssHighDelta: document.getElementById('ssHighDelta'),
+    ssHystIndicator: document.getElementById('ssHystIndicator'),
     toast: document.getElementById('toast')
   };
 
@@ -690,28 +696,14 @@
         ? `${formatTemp(ac.setting, state.useFahrenheit ? 0 : 2)}${tempUnit()}`
         : '--';
 
-      const acLow = ac.setting != null ? ac.setting - (ac.hysteresisOff ?? 0.5) : null;
-      const acHigh = ac.setting != null ? ac.setting + (ac.hysteresisOn ?? 0.5) : null;
-      el.acOffAtLabel.textContent = acLow != null ? `${formatTemp(acLow, 1)}°` : '--°';
-      el.acOnAtLabel.textContent = acHigh != null ? `${formatTemp(acHigh, 1)}°` : '--°';
-      let acLowDeltaText = '';
-      let acHighDeltaText = '';
-      if (ac.actual != null && acLow != null && ac.actual < acLow) {
-        const diff = state.useFahrenheit ? (cToF(acLow) - cToF(ac.actual)) : (acLow - ac.actual);
-        if (diff >= 0.05) acLowDeltaText = `-${diff.toFixed(1)}°`;
-      } else if (ac.actual != null && acHigh != null && ac.actual > acHigh) {
-        const diff = state.useFahrenheit ? (cToF(ac.actual) - cToF(acHigh)) : (ac.actual - acHigh);
-        if (diff >= 0.05) acHighDeltaText = `+${diff.toFixed(1)}°`;
-      }
-      updateHystBar(
-        {
-          bar: el.acHystBar, indicator: el.acHystIndicator,
-          lowDelta: el.acLowDelta, highDelta: el.acHighDelta
-        },
-        acLow, ac.setting, acHigh, ac.actual,
-        'ind-ac', isOffLocked, acLowDeltaText, acHighDeltaText,
-        ac.trendDirection || 'FLAT'
-      );
+      renderAcHystBar(ac, {
+        bar: el.acHystBar,
+        indicator: el.acHystIndicator,
+        offAtLabel: el.acOffAtLabel,
+        onAtLabel: el.acOnAtLabel,
+        lowDelta: el.acLowDelta,
+        highDelta: el.acHighDelta
+      }, isOffLocked);
 
       if (isOffLocked) {
         el.acStatusPill.className = 'status-pill hidden';
@@ -757,6 +749,7 @@
     renderVentilated(rooms, d.serverTimeUtc);
     renderIntercomIndicators(d.intercom);
     renderScreensaverData();
+    updateClimateFrame();
 
     // DEH + FAN card (pure % display, AH-backed logic, 5s temporary AH reveal)
     const deh = d.appliances && d.appliances.DEH;
@@ -2694,6 +2687,7 @@
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     updateLightsButton();
     updateTripButton();
+    updateClimateFrame();
     renderCharts(true);
     auditUiAction('weather.trip', 'WEATHER', {
       name: BOLZANO_TRIP.displayName,
@@ -2725,6 +2719,7 @@
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     updateLightsButton();
     updateTripButton();
+    updateClimateFrame();
     renderCharts(wasTrip);
     auditUiAction('charts.open', 'CHARTS', {
       mode: state.chartMode,
@@ -2750,6 +2745,7 @@
     el.chartsGrid.innerHTML = '';
     updateLightsButton();
     updateTripButton();
+    updateClimateFrame();
   }
 
   function lightIconSvg(kind) {
@@ -2875,6 +2871,7 @@
     el.lightsView.classList.remove('hidden');
     if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
     updateLightsButton();
+    updateClimateFrame();
     if (state.lightsData) {
       renderLights();
     }
@@ -2895,6 +2892,7 @@
       if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
     }
     updateLightsButton();
+    updateClimateFrame();
   }
 
   function applyUiBrightness(level) {
@@ -2905,14 +2903,65 @@
     el.screensaverOverlay.style.filter = filterVal;
   }
 
+  function updateClimateFrame() {
+    if (!el.panelRoot) return;
+    const isNonMain = state.activeTab !== 'controls' && !state.screensaverActive;
+    const appliances = state.data && state.data.appliances;
+    const acOn = isNonMain && Boolean(appliances && appliances.AC && appliances.AC.state === 'ON');
+    const dehOn = isNonMain && Boolean(appliances && appliances.DEH && appliances.DEH.state === 'ON');
+    el.panelRoot.classList.toggle('climate-frame-ac', acOn && !dehOn);
+    el.panelRoot.classList.toggle('climate-frame-deh', dehOn && !acOn);
+    el.panelRoot.classList.toggle('climate-frame-both', acOn && dehOn);
+  }
+
+  function renderAcHystBar(ac, nodes, isOffLocked) {
+    if (!nodes || !nodes.bar) return;
+    const acLow = ac && ac.setting != null ? ac.setting - (ac.hysteresisOff ?? 0.5) : null;
+    const acHigh = ac && ac.setting != null ? ac.setting + (ac.hysteresisOn ?? 0.5) : null;
+    if (nodes.offAtLabel) nodes.offAtLabel.textContent = acLow != null ? `${formatTemp(acLow, 1)}°` : '--°';
+    if (nodes.onAtLabel) nodes.onAtLabel.textContent = acHigh != null ? `${formatTemp(acHigh, 1)}°` : '--°';
+    let acLowDeltaText = '';
+    let acHighDeltaText = '';
+    if (ac && ac.actual != null && acLow != null && ac.actual < acLow) {
+      const diff = state.useFahrenheit ? (cToF(acLow) - cToF(ac.actual)) : (acLow - ac.actual);
+      if (diff >= 0.05) acLowDeltaText = `-${diff.toFixed(1)}°`;
+    } else if (ac && ac.actual != null && acHigh != null && ac.actual > acHigh) {
+      const diff = state.useFahrenheit ? (cToF(ac.actual) - cToF(acHigh)) : (ac.actual - acHigh);
+      if (diff >= 0.05) acHighDeltaText = `+${diff.toFixed(1)}°`;
+    }
+    updateHystBar(
+      {
+        bar: nodes.bar,
+        indicator: nodes.indicator,
+        lowDelta: nodes.lowDelta,
+        highDelta: nodes.highDelta
+      },
+      acLow, ac ? ac.setting : null, acHigh, ac ? ac.actual : null,
+      'ind-ac', Boolean(isOffLocked), acLowDeltaText, acHighDeltaText,
+      (ac && ac.trendDirection) || 'FLAT'
+    );
+  }
+
   function renderScreensaverData() {
     const d = state.data;
     if (!d) return;
     const ac = d.appliances && d.appliances.AC;
     if (ac && ac.actual != null) {
-      el.ssTemp.textContent = cToF(ac.actual).toFixed(1);
+      el.ssTemp.textContent = formatTemp(ac.actual, 1);
     } else {
       el.ssTemp.textContent = '--.-';
+    }
+
+    if (el.ssHystBar) {
+      const isOffLocked = ac ? isApplianceOffLocked(ac, 'AC') : false;
+      renderAcHystBar(ac, {
+        bar: el.ssHystBar,
+        indicator: el.ssHystIndicator,
+        offAtLabel: el.ssOffAtLabel,
+        onAtLabel: el.ssOnAtLabel,
+        lowDelta: el.ssLowDelta,
+        highDelta: el.ssHighDelta
+      }, isOffLocked);
     }
 
     const withCo2 = (d.rooms || []).filter(r => r.co2 != null);
@@ -2981,6 +3030,7 @@
         closeLights();
       }
       renderScreensaverData();
+      updateClimateFrame();
       el.screensaverOverlay.classList.remove('hidden');
       requestAnimationFrame(() => positionScreensaverWidget(true));
       state.screensaverMoveTimer = setInterval(() => positionScreensaverWidget(false), SCREENSAVER_MOVE_MS);

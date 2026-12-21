@@ -1109,3 +1109,121 @@ test('web desktop home (>=900px): renders 3 stacked indoor charts (temp, ah, co2
   assert.equal(mobileApp.elementsById.get('homeChartsSection').classList.contains('hidden'), true);
   assert.equal(mobileApp.fetchCalls.filter(c => c.url.includes('indoor/chart?')).length, 0);
 });
+
+test('SH-005 web portrait mobile: full-width OUT bar below topbar and full-width weather card', () => {
+  const css = readText(path.join(STATIC_ROOT, 'web/style.css'));
+  assert.match(css, /@media\s*\(max-width:\s*600px\)\s*and\s*\(orientation:\s*portrait\)/);
+  assert.match(css, /body\.embed-android\s+\.topbar-right\s*\{[^}]*flex-wrap:\s*wrap/s);
+  assert.match(css, /#outdoorBadge,\s*body\.embed-android\s+#outdoorBadge\s*\{[^}]*flex:\s*1\s+0\s+100%[^}]*width:\s*100%/s);
+  assert.match(css, /#outdoorBadge::after,\s*body\.embed-android\s+#outdoorBadge::after\s*\{[^}]*content:\s*'Forecast ›'/s);
+  assert.match(css, /\.charts-view\.out-split\s+\.weather-card\s*\{[^}]*align-self:\s*stretch[^}]*width:\s*100%/s);
+  assert.match(css, /grid-template-columns:\s*48px\s+18px\s+34px\s+25px\s+1fr\s+25px\s+28px\s+32px/);
+});
+
+test('SH-004 panel non-main views: glowing AC / DEH perimeter status frame toggles cleanly across views and states', async () => {
+  const css = readText(path.join(STATIC_ROOT, 'panel/style.css'));
+  assert.match(css, /\.panel-root\s*\{[^}]*position:\s*relative/s);
+  assert.match(css, /#panelRoot::before,\s*#panelRoot::after\s*\{[^}]*pointer-events:\s*none[^}]*z-index:\s*42/s);
+  assert.match(css, /#panelRoot\.climate-frame-both::before\s*\{[^}]*mask-image:\s*linear-gradient\(90deg,\s*#000\s+0%,\s*#000\s+32%,\s*transparent\s+68%/s);
+  assert.match(css, /#panelRoot\.climate-frame-both::after\s*\{[^}]*mask-image:\s*linear-gradient\(90deg,\s*transparent\s+0%,\s*transparent\s+32%,\s*#000\s+68%/s);
+
+  // 1. Both AC and DEH ON -> hidden on main view, climate-frame-both on charts, trip, and lights
+  const bothApp = bootFrontend({
+    htmlPath: PANEL_HTML_PATH,
+    jsPath: PANEL_JS_PATH,
+    stateOverride: (s) => {
+      s.appliances.AC.state = 'ON';
+      s.appliances.DEH.state = 'ON';
+      return s;
+    }
+  });
+  await bothApp.flushMicrotasks();
+  const root = bothApp.elementsById.get('panelRoot');
+  assert.equal(root.classList.contains('climate-frame-ac'), false, 'Frame must be hidden on main view');
+  assert.equal(root.classList.contains('climate-frame-deh'), false);
+  assert.equal(root.classList.contains('climate-frame-both'), false);
+
+  bothApp.elementsById.get('outdoorBadge').dispatch('click');
+  await bothApp.flushMicrotasks();
+  assert.equal(root.classList.contains('climate-frame-both'), true, 'Charts view with AC+DEH ON should show dual frame');
+
+  bothApp.elementsById.get('lightsBtn').dispatch('click');
+  await bothApp.flushMicrotasks();
+  assert.equal(root.classList.contains('climate-frame-both'), true, 'Lights view with AC+DEH ON should show dual frame');
+
+  bothApp.elementsById.get('tripBtn').dispatch('click');
+  await bothApp.flushMicrotasks();
+  assert.equal(root.classList.contains('climate-frame-both'), true, 'Trip weather view with AC+DEH ON should show dual frame');
+
+  bothApp.elementsById.get('brandHomeBtn').dispatch('click');
+  await bothApp.flushMicrotasks();
+  assert.equal(root.classList.contains('climate-frame-both'), false, 'Returning home must clear perimeter frame');
+
+  // 2. AC-only ON -> climate-frame-ac on non-main view
+  const acOnlyApp = bootFrontend({
+    htmlPath: PANEL_HTML_PATH,
+    jsPath: PANEL_JS_PATH,
+    stateOverride: (s) => {
+      s.appliances.AC.state = 'ON';
+      s.appliances.DEH.state = 'OFF';
+      return s;
+    }
+  });
+  await acOnlyApp.flushMicrotasks();
+  acOnlyApp.elementsById.get('lightsBtn').dispatch('click');
+  await acOnlyApp.flushMicrotasks();
+  const acRoot = acOnlyApp.elementsById.get('panelRoot');
+  assert.equal(acRoot.classList.contains('climate-frame-ac'), true);
+  assert.equal(acRoot.classList.contains('climate-frame-deh'), false);
+  assert.equal(acRoot.classList.contains('climate-frame-both'), false);
+
+  // 3. DEH-only ON -> climate-frame-deh on non-main view
+  const dehOnlyApp = bootFrontend({
+    htmlPath: PANEL_HTML_PATH,
+    jsPath: PANEL_JS_PATH,
+    stateOverride: (s) => {
+      s.appliances.AC.state = 'OFF';
+      s.appliances.DEH.state = 'ON';
+      return s;
+    }
+  });
+  await dehOnlyApp.flushMicrotasks();
+  dehOnlyApp.elementsById.get('outdoorBadge').dispatch('click');
+  await dehOnlyApp.flushMicrotasks();
+  const dehRoot = dehOnlyApp.elementsById.get('panelRoot');
+  assert.equal(dehRoot.classList.contains('climate-frame-ac'), false);
+  assert.equal(dehRoot.classList.contains('climate-frame-deh'), true);
+  assert.equal(dehRoot.classList.contains('climate-frame-both'), false);
+});
+
+test('SH-002 panel screensaver: renders AC hysteresis chevron bar synced with main AC card and unit toggle', async () => {
+  const app = bootFrontend({
+    htmlPath: PANEL_HTML_PATH,
+    jsPath: PANEL_JS_PATH,
+    stateOverride: (s) => {
+      s.appliances.AC.state = 'ON';
+      s.appliances.AC.setting = 24.0;
+      s.appliances.AC.hysteresisOff = 0.5;
+      s.appliances.AC.hysteresisOn = 0.5;
+      s.appliances.AC.actual = 23.8;
+      s.appliances.AC.trendDirection = 'DOWN';
+      return s;
+    }
+  });
+  await app.flushMicrotasks();
+
+  const ssHystBar = app.elementsById.get('ssHystBar');
+  const ssInd = app.elementsById.get('ssHystIndicator');
+  const acInd = app.elementsById.get('acHystIndicator');
+  assert.ok(ssHystBar, '#ssHystBar must exist in panel screensaver');
+  assert.equal(app.elementsById.get('ssOffAtLabel').textContent, app.elementsById.get('acOffAtLabel').textContent);
+  assert.equal(app.elementsById.get('ssOnAtLabel').textContent, app.elementsById.get('acOnAtLabel').textContent);
+  assert.equal(ssInd.className, acInd.className);
+  assert.ok(ssInd.className.includes('dir-down'), 'Screensaver chevron should reflect DOWN trend');
+
+  // Switching to °C updates screensaver temperature and hysteresis labels identically
+  app.elementsById.get('unitToggleBtn').dispatch('click');
+  assert.equal(app.elementsById.get('ssTemp').textContent, '23.8');
+  assert.equal(app.elementsById.get('ssOffAtLabel').textContent, '23.5°');
+  assert.equal(app.elementsById.get('ssOnAtLabel').textContent, '24.5°');
+});

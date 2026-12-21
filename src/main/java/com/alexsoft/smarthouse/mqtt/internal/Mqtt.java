@@ -6,8 +6,14 @@ import org.springframework.integration.dsl.IntegrationFlow;
 import org.springframework.integration.mqtt.outbound.MqttPahoMessageHandler;
 import org.springframework.context.annotation.Configuration;
 
+import java.nio.charset.StandardCharsets;
+
 @Configuration
 public class Mqtt {
+
+    public static final String BACKEND_STATUS_TOPIC = "mqtt.smarthouse.backend.status";
+    public static final String BACKEND_STATUS_ONLINE = "online";
+    public static final String BACKEND_STATUS_OFFLINE = "offline";
 
     @Value("tcp://${mqtt.server-out}:${mqtt.port}")
     private String mqttUrlOut;
@@ -26,6 +32,7 @@ public class Mqtt {
         org.eclipse.paho.client.mqttv3.MqttConnectOptions options = new org.eclipse.paho.client.mqttv3.MqttConnectOptions();
         options.setAutomaticReconnect(true);
         options.setConnectionTimeout(10);
+        options.setWill(BACKEND_STATUS_TOPIC, BACKEND_STATUS_OFFLINE.getBytes(StandardCharsets.UTF_8), 1, true);
         factory.setConnectionOptions(options);
         return factory;
     }

@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.integration.dsl.IntegrationFlow;
+import org.springframework.integration.mqtt.support.MqttHeaders;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Service;
 
@@ -42,6 +43,19 @@ public class MessageSenderService {
         }
         LOGGER.info("mqtt.msg.send: topic={}, payload={}", topic, messagePayload);
         mqttOutboundFlow.getInputChannel().send(MessageBuilder.withPayload(messagePayload).setHeader("mqtt_topic", topic).build());
+    }
+
+    public void sendRetainedMessage(String topic, String messagePayload) {
+        if (!msgSendingEnabled) {
+            LOGGER.info("mqtt.msg.send.skipped: topic={}, payload={}, retained=true", topic, messagePayload);
+            return;
+        }
+        LOGGER.info("mqtt.msg.send: topic={}, payload={}, retained=true", topic, messagePayload);
+        mqttOutboundFlow.getInputChannel().send(MessageBuilder.withPayload(messagePayload)
+                .setHeader(MqttHeaders.TOPIC, topic)
+                .setHeader(MqttHeaders.RETAINED, true)
+                .setHeader(MqttHeaders.QOS, 1)
+                .build());
     }
 
     private void logOutboundEvent(String topic, String messagePayload) {

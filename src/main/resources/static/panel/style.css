@@ -53,6 +53,7 @@ html, body {
 }
 
 .panel-root {
+  position: relative;
   width: 100%;
   height: 100dvh;
   padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
@@ -60,6 +61,52 @@ html, body {
   flex-direction: column;
   gap: 10px;
   transition: transform 1.2s ease, filter 1.2s ease;
+}
+
+/* Non-Main View Perimeter Status Frame (Defined Glow · 4mm) */
+#panelRoot::before,
+#panelRoot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 42;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+#panelRoot::before {
+  box-shadow:
+    inset 0 0 2px 2px rgba(56, 189, 248, 0.65),
+    inset 0 0 8px 3px rgba(56, 189, 248, 0.50),
+    inset 0 0 16px 0px rgba(56, 189, 248, 0.24);
+}
+
+#panelRoot::after {
+  box-shadow:
+    inset 0 0 2px 2px rgba(74, 222, 128, 0.65),
+    inset 0 0 8px 3px rgba(74, 222, 128, 0.50),
+    inset 0 0 16px 0px rgba(74, 222, 128, 0.24);
+}
+
+#panelRoot.climate-frame-ac::before {
+  opacity: 1;
+}
+
+#panelRoot.climate-frame-deh::after {
+  opacity: 1;
+}
+
+#panelRoot.climate-frame-both::before {
+  opacity: 1;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 32%, transparent 68%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 32%, transparent 68%, transparent 100%);
+}
+
+#panelRoot.climate-frame-both::after {
+  opacity: 1;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent 32%, #000 68%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, transparent 32%, #000 68%, #000 100%);
 }
 
 /* Top Bar */
@@ -2288,11 +2335,29 @@ html, body {
 .ss-widget {
   position: absolute;
   display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 1.8vh, 16px);
+  padding: clamp(14px, 3vh, 26px) clamp(20px, 4vw, 36px);
+  transition: opacity 0.45s ease;
+}
+
+.ss-top-row {
+  display: inline-flex;
   align-items: flex-start;
   justify-content: center;
   gap: clamp(8px, 1.8vw, 18px);
-  padding: clamp(14px, 3vh, 26px) clamp(20px, 4vw, 36px);
-  transition: opacity 0.45s ease;
+}
+
+.ss-hyst-bar {
+  width: clamp(240px, 34vw, 360px);
+  margin-top: 0;
+  opacity: 0.82;
+}
+
+.ss-hyst-bar .hyst-track {
+  background: rgba(148, 163, 184, 0.28);
 }
 
 .ss-widget.fading {
