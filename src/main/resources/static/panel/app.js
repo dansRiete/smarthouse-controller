@@ -134,6 +134,7 @@
     brandHomeBtn: document.getElementById('brandHomeBtn'),
     tripBtn: document.getElementById('tripBtn'),
     lightsBtn: document.getElementById('lightsBtn'),
+    screensaverBtn: document.getElementById('screensaverBtn'),
     lightsView: document.getElementById('lightsView'),
     lightsSummaryPill: document.getElementById('lightsSummaryPill'),
     lightsAutoPill: document.getElementById('lightsAutoPill'),
@@ -4145,11 +4146,60 @@
   } else if (IS_EMBED_DESKTOP) {
     document.body.classList.add('embed-desktop');
     applyUiBrightness(1.0);
+    initDesktopScreensaverToggle();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) resetToHomeScreen();
     });
   } else {
     setInterval(applyPixelShift, PIXEL_SHIFT_MS);
     pollUiBrightness();
+  }
+
+  function applyScreensaverButtonState(enabled) {
+    if (!el.screensaverBtn) return;
+    el.screensaverBtn.classList.toggle('screensaver-enabled', Boolean(enabled));
+    el.screensaverBtn.classList.toggle('screensaver-disabled', !enabled);
+    el.screensaverBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    el.screensaverBtn.title = enabled ? 'Screensaver ON (click to disable)' : 'Screensaver OFF (click to enable)';
+    el.screensaverBtn.setAttribute('aria-label', enabled ? 'Disable screensaver' : 'Enable screensaver');
+  }
+
+  function initDesktopScreensaverToggle() {
+    if (!el.screensaverBtn) return;
+    let enabled = false;
+    let busy = false;
+    el.screensaverBtn.classList.remove('hidden');
+
+    fetch('/__local/screensaver', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.enabled === 'boolean') {
+          enabled = data.enabled;
+          applyScreensaverButtonState(enabled);
+        }
+      })
+      .catch(() => {});
+
+    el.screensaverBtn.addEventListener('click', () => {
+      if (busy) return;
+      busy = true;
+      const target = !enabled;
+      fetch('/__local/screensaver', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: target }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && typeof data.enabled === 'boolean') {
+            enabled = data.enabled;
+            applyScreensaverButtonState(enabled);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          busy = false;
+        });
+    });
   }
 })();
