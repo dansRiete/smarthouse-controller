@@ -78,7 +78,12 @@ public class HostRunnerClient {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.set(HttpHeaders.CONNECTION, "close");
-            HttpEntity<Map<String, Object>> req = new HttpEntity<>(body, headers);
+            // Serialize up front so the request carries an explicit Content-Length; the default
+            // streaming request factory otherwise uses chunked encoding, which the stdlib
+            // http.server runner reads as an empty body.
+            byte[] raw = objectMapper.writeValueAsBytes(body);
+            headers.setContentLength(raw.length);
+            HttpEntity<byte[]> req = new HttpEntity<>(raw, headers);
             ResponseEntity<String> resp = restTemplate.postForEntity(baseUrl + path, req, String.class);
             JsonNode root = resp.getBody() != null && !resp.getBody().isBlank()
                     ? objectMapper.readTree(resp.getBody())
