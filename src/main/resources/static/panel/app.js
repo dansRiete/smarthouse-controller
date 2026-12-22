@@ -590,11 +590,11 @@
     if (!deh || deh.setting == null) return;
 
     const shouldUnlock = state.pendingDehUnlock || isApplianceOffLocked(deh, 'DEH');
-    const refTempC = resolveDehRefTempC();
+    const liveTempC = resolveLiveIndoorTempC();
     const baseAh = state.pendingDehSettingAh != null ? state.pendingDehSettingAh : deh.setting;
-    const currentRh = Math.round(ahToRh(baseAh, refTempC));
+    const currentRh = Math.round(ahToRh(baseAh, liveTempC));
     const nextRh = Math.max(25, Math.min(80, currentRh + (direction === '+' ? 1 : -1)));
-    const nextAh = rhToAh(nextRh, refTempC);
+    const nextAh = rhToAh(nextRh, liveTempC);
 
     state.pendingDehSettingAh = nextAh;
     state.pendingDehUnlock = shouldUnlock;
@@ -789,7 +789,7 @@
     }
 
     const dehForBanner = d.appliances && d.appliances.DEH;
-    renderDoorBanners(d.balconyDoor, refTempC, dehForBanner ? dehForBanner.actual : null);
+    renderDoorBanners(d.balconyDoor, liveTempC, dehForBanner ? dehForBanner.actual : null);
 
     // Room mini temperatures (AC) + inline room RH (DEH) + CO2 + Last ventilated
     const rooms = d.rooms || [];
@@ -833,7 +833,7 @@
       el.dehQuietPill.classList.toggle('hidden', !isQuiet);
 
       const rhHero = deh.actualRh != null ? Math.round(deh.actualRh) : null;
-      const setRh = deh.setting != null ? Math.round(ahToRh(deh.setting, refTempC)) : null;
+      const setRh = deh.setting != null ? Math.round(ahToRh(deh.setting, liveTempC)) : null;
       const dehLowAh = deh.setting != null ? deh.setting - (deh.hysteresisOff ?? 0.5) : null;
       const dehHighAh = deh.setting != null ? deh.setting + (deh.hysteresisOn ?? 0.5) : null;
       const lowRh = dehLowAh != null ? Math.round(ahToRh(dehLowAh, liveTempC)) : null;

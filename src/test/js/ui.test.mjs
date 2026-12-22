@@ -1741,3 +1741,35 @@ test('Settings view opens via gear button, renders AC/DEH hysteresis & cycle tim
     assert.equal(settingsBtn.classList.contains('settings-active'), false, `${label}: gear button inactive`);
   }
 });
+
+test('DEH SET %, OFF %, and ON % all use live indoor temp so asymmetric hysteresis displays proportionally', async () => {
+  for (const [label, htmlPath, jsPath] of [
+    ['panel', PANEL_HTML_PATH, PANEL_JS_PATH],
+    ['web', WEB_HTML_PATH, WEB_JS_PATH]
+  ]) {
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.appliances.AC.setting = 25.0;
+        s.appliances.AC.actual = 23.8;
+        s.appliances.DEH.setting = 9.9;
+        s.appliances.DEH.actual = 8.9;
+        s.appliances.DEH.actualRh = 41.0;
+        s.appliances.DEH.hysteresisOn = 0.5;
+        s.appliances.DEH.hysteresisOff = 1.0;
+        return s;
+      }
+    });
+    await app.flushMicrotasks();
+
+    const setPct = parseInt(app.elementsById.get('dehSetValue').textContent, 10);
+    const offPct = parseInt(app.elementsById.get('dehOffAtLabel').textContent, 10);
+    const onPct = parseInt(app.elementsById.get('dehOnAtLabel').textContent, 10);
+
+    assert.equal(offPct, 41, `${label}: OFF threshold at live temp`);
+    assert.equal(setPct, 46, `${label}: SET threshold uses live temp (not AC setting)`);
+    assert.equal(onPct, 48, `${label}: ON threshold at live temp`);
+    assert.ok(setPct - offPct > onPct - setPct, `${label}: wider OFF hysteresis (1.0g) has larger % gap than ON hysteresis (0.5g)`);
+  }
+});

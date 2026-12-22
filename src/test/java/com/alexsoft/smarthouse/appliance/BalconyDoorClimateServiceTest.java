@@ -43,6 +43,7 @@ class BalconyDoorClimateServiceTest {
     @Mock IndicationServiceV3 indicationServiceV3;
     @Mock EventRepository eventRepository;
     @Mock GlobalSettingRepository globalSettingRepository;
+    @Mock AcControlModeService acControlModeService;
 
     @InjectMocks BalconyDoorClimateService service;
 
@@ -508,5 +509,52 @@ class BalconyDoorClimateServiceTest {
         assertThat(ac.getState(), is(ON));
         assertThat(ac.isLocked(), is(true));
         assertThat(service.getStatus(T0.plusSeconds(60)).acLockedByDoor(), is(false));
+    }
+
+    @Test
+    void doorClosedWithHighHumidityInAcHumidityMode_skipsRecoveryAndResumesNormalClimate() {
+        when(acControlModeService.isHumidityMode()).thenReturn(true);
+
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        assertThat(service.getStatus(T0.plusSeconds(60)).mode(), is(BalconyDoorClimateService.Mode.DOOR_OPEN_PAUSED));
+        assertThat(ac.isLocked(), is(true));
+
+        // High humidity above target when door closes
+        deh.setActual(11.5);
+        deh.setSetting(10.0);
+        service.onDoorContactChanged(false, T0.plusMinutes(5));
+        service.evaluate(T0.plusMinutes(5).plusSeconds(10));
+
+        assertThat(service.getStatus(T0.plusMinutes(5).plusSeconds(10)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(deh.getLockSource(), is(Appliance.LOCK_SOURCE_CYCLE));
+        verify(applianceFacade, never()).toggle(eq(ac), eq(ON), any(), eq("balcony-door-recovery"), anyBoolean());
+    }
+
+    @Test
+    void switchingToAcHumidityModeDuringActiveRecovery_exitsRecoveryAndReleasesLocks() {
+        when(acControlModeService.isHumidityMode()).thenReturn(false);
+
+        service.onDoorContactChanged(true, T0);
+        service.evaluate(T0.plusSeconds(60));
+        deh.setActual(11.5);
+        deh.setSetting(10.0);
+        service.onDoorContactChanged(false, T0.plusMinutes(5));
+        service.evaluate(T0.plusMinutes(5).plusSeconds(10));
+        assertThat(service.getStatus(T0.plusMinutes(5).plusSeconds(10)).mode(),
+                is(BalconyDoorClimateService.Mode.RECOVERING_HUMIDITY));
+        assertThat(ac.getState(), is(ON));
+        assertThat(ac.isLocked(), is(true));
+
+        // User switches AC to AH mode while recovery is active
+        when(acControlModeService.isHumidityMode()).thenReturn(true);
+        service.evaluate(T0.plusMinutes(7));
+
+        assertThat(service.getStatus(T0.plusMinutes(7)).mode(), is(BalconyDoorClimateService.Mode.NORMAL));
+        assertThat(ac.isLocked(), is(false));
+        assertThat(deh.getLockSource(), is(Appliance.LOCK_SOURCE_CYCLE));
+        // AC stays ON for normal AH powerControl to manage
+        assertThat(ac.getState(), is(ON));
     }
 }

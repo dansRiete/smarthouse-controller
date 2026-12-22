@@ -467,7 +467,8 @@ public class BalconyDoorClimateService {
         Double currentAh = resolveCurrentAh(deh, utc);
         Double currentTemp = resolveCurrentTemp(ac, utc);
 
-        boolean needsHumidityRecovery = ac != null
+        boolean needsHumidityRecovery = !isAcHumidityMode()
+                && ac != null
                 && acDoorLock
                 && targetAh != null
                 && currentAh != null
@@ -509,7 +510,9 @@ public class BalconyDoorClimateService {
         }
 
         String reason;
-        if (!acDoorLock || ac == null) {
+        if (isAcHumidityMode()) {
+            reason = "ac_humidity_mode";
+        } else if (!acDoorLock || ac == null) {
             reason = "ac_prelocked";
         } else if (targetAh == null || currentAh == null) {
             reason = "missing_humidity_data";
@@ -573,7 +576,9 @@ public class BalconyDoorClimateService {
 
         String exitReason = null;
         boolean completedPreOff = false;
-        if (ac == null || ac.getState() != ON) {
+        if (isAcHumidityMode()) {
+            exitReason = "ac_humidity_mode";
+        } else if (ac == null || ac.getState() != ON) {
             exitReason = "ac_turned_off";
         } else if (targetAh == null) {
             exitReason = "missing_deh_target";
@@ -607,7 +612,7 @@ public class BalconyDoorClimateService {
         }
 
         if (exitReason != null) {
-            boolean turnOffAcIfCool = !"ac_turned_off".equals(exitReason);
+            boolean turnOffAcIfCool = !"ac_turned_off".equals(exitReason) && !"ac_humidity_mode".equals(exitReason);
             boolean shouldTurnAcOff = turnOffAcIfCool
                     && ac != null
                     && acDoorLock
