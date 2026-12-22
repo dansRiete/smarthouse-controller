@@ -6,6 +6,8 @@ import com.alexsoft.smarthouse.appliance.ApplianceService;
 import com.alexsoft.smarthouse.appliance.ApplianceState;
 import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.appliance.GadgetPlaytimeService;
+import com.alexsoft.smarthouse.core.GlobalSetting;
+import com.alexsoft.smarthouse.core.GlobalSettingRepository;
 import com.alexsoft.smarthouse.core.PanelAuditService;
 import com.alexsoft.smarthouse.core.util.TempUtils;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
@@ -56,6 +58,12 @@ public class PanelController {
     private static final int TREND_WINDOW_SECONDS = 120;
     private static final double TEMP_TREND_DEADBAND_C = 0.02;
     private static final double AH_TREND_DEADBAND = 0.03;
+    private static final String SETTING_KEY_AC_STEP = "ac_setting_step";
+    private static final String SETTING_KEY_DEH_STEP = "deh_setting_step";
+    private static final double DEFAULT_AC_STEP = 0.5;
+    private static final double DEFAULT_DEH_STEP = 0.25;
+    private static final List<Double> ALLOWED_AC_STEPS = List.of(0.25, 0.5, 1.0);
+    private static final List<Double> ALLOWED_DEH_STEPS = List.of(0.1, 0.25, 0.5, 1.0);
 
     private final ApplianceService applianceService;
     private final IndicationServiceV3 indicationServiceV3;
@@ -65,6 +73,7 @@ public class PanelController {
     private final NodeRedLightsClient nodeRedLightsClient;
     private final GadgetPlaytimeService gadgetPlaytimeService;
     private final PanelAuditService panelAuditService;
+    private final GlobalSettingRepository globalSettingRepository;
     private final TempUtils tempUtils = new TempUtils();
 
     @GetMapping("/state")
@@ -549,6 +558,78 @@ public class PanelController {
         return ResponseEntity.ok(resp);
     }
 
+    @PostMapping("/climate-steps")
+    public ResponseEntity<ClimateStepsResponse> updateClimateSteps(
+            @RequestBody(required = false) ClimateStepsRequest body,
+            @RequestParam(name = "requesterId", required = false) String requesterId,
+            HttpServletRequest request) {
+        if (body == null) {
+            return ResponseEntity.badRequest().build();
+        }
+        Map<String, Object> details = new LinkedHashMap<>();
+        if (body.acSettingStep() != null) {
+            Double matched = matchAllowedStep(body.acSettingStep(), ALLOWED_AC_STEPS);
+            if (matched == null) {
+                return ResponseEntity.badRequest().build();
+            }
+            saveClimateStep(SETTING_KEY_AC_STEP, matched);
+            details.put("acSettingStep", matched);
+        }
+        if (body.dehSettingStep() != null) {
+            Double matched = matchAllowedStep(body.dehSettingStep(), ALLOWED_DEH_STEPS);
+            if (matched == null) {
+                return ResponseEntity.badRequest().build();
+            }
+            saveClimateStep(SETTING_KEY_DEH_STEP, matched);
+            details.put("dehSettingStep", matched);
+        }
+        double acStep = resolveClimateStep(SETTING_KEY_AC_STEP, DEFAULT_AC_STEP, ALLOWED_AC_STEPS);
+        double dehStep = resolveClimateStep(SETTING_KEY_DEH_STEP, DEFAULT_DEH_STEP, ALLOWED_DEH_STEPS);
+        if (panelAuditService != null && !details.isEmpty()) {
+            panelAuditService.recordAction("panel.settings", "SETTINGS", "climate.steps", requesterId, request, details);
+        }
+        return ResponseEntity.ok(new ClimateStepsResponse(acStep, dehStep));
+    }
+
+    private double resolveClimateStep(String key, double defaultVal, List<Double> allowed) {
+        if (globalSettingRepository == null) {
+            return defaultVal;
+        }
+        try {
+            Optional<GlobalSetting> settingOpt = globalSettingRepository.findById(key);
+            if (settingOpt.isPresent() && settingOpt.get().getValue() != null) {
+                double parsed = Double.parseDouble(settingOpt.get().getValue().trim());
+                Double matched = matchAllowedStep(parsed, allowed);
+                if (matched != null) {
+                    return matched;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return defaultVal;
+    }
+
+    private void saveClimateStep(String key, double value) {
+        if (globalSettingRepository != null) {
+            globalSettingRepository.save(GlobalSetting.builder()
+                    .key(key)
+                    .value(String.valueOf(value))
+                    .build());
+        }
+    }
+
+    private static Double matchAllowedStep(double value, List<Double> allowed) {
+        if (!Double.isFinite(value)) {
+            return null;
+        }
+        for (Double option : allowed) {
+            if (Math.abs(option - value) < 1e-6) {
+                return option;
+            }
+        }
+        return null;
+    }
+
     private void auditLightsAction(Map<String, Object> payload,
                                    Object trigger,
                                    String requesterId,
@@ -620,6 +701,8 @@ public class PanelController {
         String acControlMode = applianceService.getAcControlMode() != null
                 ? applianceService.getAcControlMode().name()
                 : AcControlMode.TEMP.name();
+        double acSettingStep = resolveClimateStep(SETTING_KEY_AC_STEP, DEFAULT_AC_STEP, ALLOWED_AC_STEPS);
+        double dehSettingStep = resolveClimateStep(SETTING_KEY_DEH_STEP, DEFAULT_DEH_STEP, ALLOWED_DEH_STEPS);
 
         return new PanelStateResponse(
                 utc,
@@ -634,7 +717,9 @@ public class PanelController {
                 intercom,
                 lights,
                 gadgets,
-                acControlMode
+                acControlMode,
+                acSettingStep,
+                dehSettingStep
         );
     }
 
@@ -894,6 +979,18 @@ public class PanelController {
     ) {
     }
 
+    public record ClimateStepsRequest(
+            Double acSettingStep,
+            Double dehSettingStep
+    ) {
+    }
+
+    public record ClimateStepsResponse(
+            double acSettingStep,
+            double dehSettingStep
+    ) {
+    }
+
     public record PanelStateResponse(
             LocalDateTime serverTimeUtc,
             LocalDateTime serverTimeLocal,
@@ -907,7 +1004,9 @@ public class PanelController {
             VoiceMessageService.IntercomSummary intercom,
             LightsSummaryView lights,
             GadgetPlaytimeService.GadgetSummaryView gadgets,
-            String acControlMode
+            String acControlMode,
+            double acSettingStep,
+            double dehSettingStep
     ) {
     }
 

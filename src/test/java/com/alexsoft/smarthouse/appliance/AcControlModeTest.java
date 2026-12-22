@@ -261,7 +261,8 @@ class AcControlModeTest {
         mock(VoiceMessageService.class),
         mock(NodeRedLightsClient.class),
         mock(GadgetPlaytimeService.class),
-        mockAudit);
+        mockAudit,
+        globalSettingRepository);
 
     when(mockApplianceService.getAllAppliances()).thenReturn(List.of(buildAc(OFF), buildDeh(OFF)));
     when(mockApplianceService.getAcControlMode()).thenReturn(AcControlMode.AH);

@@ -1773,3 +1773,61 @@ test('DEH SET %, OFF %, and ON % all use live indoor temp so asymmetric hysteres
     assert.ok(setPct - offPct > onPct - setPct, `${label}: wider OFF hysteresis (1.0g) has larger % gap than ON hysteresis (0.5g)`);
   }
 });
+
+test('DEH +/- strictly steps AH by configured dehSettingStep and AC +/- respects acSettingStep', async () => {
+  for (const [label, htmlPath, jsPath] of [
+    ['panel', PANEL_HTML_PATH, PANEL_JS_PATH],
+    ['web', WEB_HTML_PATH, WEB_JS_PATH]
+  ]) {
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.acSettingStep = 0.25;
+        s.dehSettingStep = 0.5;
+        s.appliances.AC.setting = 25.0; // 77.0°F
+        s.appliances.DEH.setting = 9.9;
+        return s;
+      }
+    });
+    await app.flushMicrotasks();
+
+    // Tap DEH + once -> strictly +0.5 g/m³ (9.9 -> 10.4) regardless of temp/RH
+    app.elementsById.get('dehUpBtn').dispatch('click');
+    assert.equal(app.elementsById.get('dehSetAh').textContent, '· 10.4g', `${label}: DEH + steps strictly by 0.5g`);
+
+    // Tap AC - once in °F mode -> 77.0°F - 0.25°F = 76.75°F
+    app.elementsById.get('acDownBtn').dispatch('click');
+    assert.equal(app.elementsById.get('acSetValue').textContent, '76.75°F', `${label}: AC - steps by 0.25°F`);
+
+    // Fire 280ms debounce timers
+    for (const t of app.scheduledTimeouts) {
+      if (!t.cleared && t.ms === 280) {
+        t.fn();
+      }
+    }
+    await app.flushMicrotasks();
+
+    const dehPatch = app.fetchCalls.find(c => c.method === 'PATCH' && c.url.includes('/appliances/DEH'));
+    assert.ok(dehPatch, `${label}: DEH PATCH sent`);
+    assert.equal(dehPatch.body.setting, 10.4, `${label}: DEH PATCH sends exact AH 10.4`);
+
+    const acPatch = app.fetchCalls.find(c => c.method === 'PATCH' && c.url.includes('/appliances/AC'));
+    assert.ok(acPatch, `${label}: AC PATCH sent`);
+    assert.equal(acPatch.body.setting, 24.86, `${label}: AC PATCH sends 76.75°F in °C (24.86)`);
+
+    // Change DEH step in Settings to 0.1 and verify POST /panel/climate-steps
+    app.elementsById.get('settingsBtn').dispatch('click');
+    await app.flushMicrotasks();
+    const stepTarget = {
+      closest: (sel) => (sel.includes('data-step-app') ? {
+        getAttribute: (name) => ({ 'data-step-app': 'DEH', 'data-step-val': '0.1' }[name] || null)
+      } : null)
+    };
+    app.elementsById.get('settingsView').dispatch('click', { target: stepTarget });
+    await app.flushMicrotasks();
+    const stepPost = app.fetchCalls.find(c => c.method === 'POST' && c.url.includes('climate-steps'));
+    assert.ok(stepPost, `${label}: POSTs climate-steps`);
+    assert.deepEqual(stepPost.body, { dehSettingStep: 0.1 }, `${label}: saves dehSettingStep 0.1`);
+  }
+});

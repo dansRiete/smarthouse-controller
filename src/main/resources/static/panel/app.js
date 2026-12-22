@@ -170,6 +170,8 @@
     setAcHystOffSub: document.getElementById('setAcHystOffSub'),
     setAcMinOnVal: document.getElementById('setAcMinOnVal'),
     setAcMinOffVal: document.getElementById('setAcMinOffVal'),
+    setAcStepSub: document.getElementById('setAcStepSub'),
+    setAcStepGroup: document.getElementById('setAcStepGroup'),
     setDehBandPill: document.getElementById('setDehBandPill'),
     setDehHystOnVal: document.getElementById('setDehHystOnVal'),
     setDehHystOnSub: document.getElementById('setDehHystOnSub'),
@@ -177,6 +179,7 @@
     setDehHystOffSub: document.getElementById('setDehHystOffSub'),
     setDehMinOnVal: document.getElementById('setDehMinOnVal'),
     setDehMinOffVal: document.getElementById('setDehMinOffVal'),
+    setDehStepGroup: document.getElementById('setDehStepGroup'),
     chartsView: document.getElementById('chartsView'),
     weatherCard: document.getElementById('weatherCard'),
     weatherSearchWrap: document.getElementById('weatherSearchWrap'),
@@ -355,7 +358,27 @@
 
   function formatAhShort(v) {
     if (v == null) return '--';
-    return Number(v.toFixed(1)).toString();
+    return Number(Number(v).toFixed(2)).toString();
+  }
+
+  function getAcSettingStep(d = state.data) {
+    const v = d && Number(d.acSettingStep);
+    return (v === 0.25 || v === 0.5 || v === 1) ? v : 0.5;
+  }
+
+  function getDehSettingStep(d = state.data) {
+    const v = d && Number(d.dehSettingStep);
+    return (v === 0.1 || v === 0.25 || v === 0.5 || v === 1) ? v : 0.25;
+  }
+
+  function formatAcSetpoint(celsius) {
+    if (celsius == null) return '--';
+    if (state.useFahrenheit) {
+      const step = getAcSettingStep();
+      const dec = step === 0.25 ? 2 : (step === 0.5 ? 1 : 0);
+      return Number(cToF(celsius).toFixed(dec)).toString();
+    }
+    return Number(Number(celsius).toFixed(2)).toString();
   }
 
   function formatDuration(seconds) {
@@ -545,44 +568,45 @@
     if (!ac || ac.setting == null) return;
 
     const shouldUnlock = state.pendingAcUnlock || isApplianceOffLocked(ac, 'AC');
-
+    const step = getAcSettingStep();
+    const dir = direction === '+' ? 1 : -1;
+    const baseC = state.pendingAcSettingC != null ? state.pendingAcSettingC : ac.setting;
+    let nextC;
     if (state.useFahrenheit) {
-      const baseC = state.pendingAcSettingC != null ? state.pendingAcSettingC : ac.setting;
-      const currentF = Math.round(cToF(baseC));
-      const nextF = currentF + (direction === '+' ? 1 : -1);
-      const nextC = fToC(nextF);
-      state.pendingAcSettingC = nextC;
-      state.pendingAcUnlock = shouldUnlock;
-      ac.setting = nextC;
-      if (shouldUnlock) {
-        ac.locked = false;
-        ac.lockedUntilUtc = null;
-        ac.lockedRemainingSeconds = null;
-      }
-      if (ac.state === 'ON' && ac.hysteresisOff != null) {
-        ac.target = nextC - ac.hysteresisOff;
-      } else if (ac.hysteresisOn != null) {
-        ac.target = nextC + ac.hysteresisOn;
-      }
-      render();
-
-      clearTimeout(state.acDebounceTimer);
-      state.acDebounceTimer = setTimeout(async () => {
-        const toSend = state.pendingAcSettingC;
-        const unlock = state.pendingAcUnlock;
-        state.pendingAcSettingC = null;
-        state.pendingAcUnlock = false;
-        const body = unlock
-          ? { setting: toSend, locked: false, lockedUntil: 'null' }
-          : { setting: toSend };
-        await patchAppliance('AC', body);
-      }, 280);
+      const currentF = Math.round(cToF(baseC) / step) * step;
+      const nextF = Math.max(55, Math.min(86, Math.round((currentF + dir * step) * 100) / 100));
+      nextC = fToC(nextF);
     } else {
-      const body = shouldUnlock
-        ? { setting: direction, locked: false, lockedUntil: 'null' }
-        : { setting: direction };
-      patchAppliance('AC', body);
+      const currentC = Math.round(baseC / step) * step;
+      nextC = Math.max(15, Math.min(30, Math.round((currentC + dir * step) * 100) / 100));
     }
+
+    state.pendingAcSettingC = nextC;
+    state.pendingAcUnlock = shouldUnlock;
+    ac.setting = nextC;
+    if (shouldUnlock) {
+      ac.locked = false;
+      ac.lockedUntilUtc = null;
+      ac.lockedRemainingSeconds = null;
+    }
+    if (ac.state === 'ON' && ac.hysteresisOff != null) {
+      ac.target = nextC - ac.hysteresisOff;
+    } else if (ac.hysteresisOn != null) {
+      ac.target = nextC + ac.hysteresisOn;
+    }
+    render();
+
+    clearTimeout(state.acDebounceTimer);
+    state.acDebounceTimer = setTimeout(async () => {
+      const toSend = state.pendingAcSettingC;
+      const unlock = state.pendingAcUnlock;
+      state.pendingAcSettingC = null;
+      state.pendingAcUnlock = false;
+      const body = unlock
+        ? { setting: toSend, locked: false, lockedUntil: 'null' }
+        : { setting: toSend };
+      await patchAppliance('AC', body);
+    }, 280);
   }
 
   function adjustDehSetting(direction) {
@@ -590,11 +614,10 @@
     if (!deh || deh.setting == null) return;
 
     const shouldUnlock = state.pendingDehUnlock || isApplianceOffLocked(deh, 'DEH');
-    const liveTempC = resolveLiveIndoorTempC();
+    const step = getDehSettingStep();
+    const dir = direction === '+' ? 1 : -1;
     const baseAh = state.pendingDehSettingAh != null ? state.pendingDehSettingAh : deh.setting;
-    const currentRh = Math.round(ahToRh(baseAh, liveTempC));
-    const nextRh = Math.max(25, Math.min(80, currentRh + (direction === '+' ? 1 : -1)));
-    const nextAh = rhToAh(nextRh, liveTempC);
+    const nextAh = Math.max(4.0, Math.min(20.0, Math.round((baseAh + dir * step) * 100) / 100));
 
     state.pendingDehSettingAh = nextAh;
     state.pendingDehUnlock = shouldUnlock;
@@ -758,7 +781,7 @@
       el.acActualValue.textContent = formatTemp(ac.actual, 1);
       el.acActualUnit.textContent = tempUnit();
       el.acSetValue.textContent = ac.setting != null
-        ? `${formatTemp(ac.setting, state.useFahrenheit ? 0 : 2)}${tempUnit()}`
+        ? `${formatAcSetpoint(ac.setting)}${tempUnit()}`
         : '--';
 
       renderAcHystBar(ac, {
@@ -3534,6 +3557,50 @@
         el.setDehMinOffVal.classList.toggle('is-dirty', isClimateSettingDirty('DEH', 'minimumOffCycleMinutes'));
       }
     }
+
+    const acStep = getAcSettingStep();
+    const dehStep = getDehSettingStep();
+    if (el.setAcStepSub) {
+      el.setAcStepSub.textContent = `+/− increment in ${tempUnit()}`;
+    }
+    if (el.setAcStepGroup) {
+      el.setAcStepGroup.querySelectorAll('[data-step-val]').forEach(btn => {
+        const v = Number(btn.getAttribute('data-step-val'));
+        btn.classList.toggle('active', Math.abs(v - acStep) < 1e-6);
+      });
+    }
+    if (el.setDehStepGroup) {
+      el.setDehStepGroup.querySelectorAll('[data-step-val]').forEach(btn => {
+        const v = Number(btn.getAttribute('data-step-val'));
+        btn.classList.toggle('active', Math.abs(v - dehStep) < 1e-6);
+      });
+    }
+  }
+
+  async function saveClimateStep(code, stepVal) {
+    const field = code === 'AC' ? 'acSettingStep' : 'dehSettingStep';
+    if (state.data) {
+      state.data[field] = stepVal;
+    }
+    render();
+    try {
+      const resp = await fetch(`climate-steps?requesterId=${encodeURIComponent(REQUESTER_ID)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: stepVal })
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const saved = await resp.json();
+      if (state.data && saved) {
+        state.data.acSettingStep = saved.acSettingStep;
+        state.data.dehSettingStep = saved.dehSettingStep;
+      }
+      render();
+      showToast(`${code} step set to ${stepVal}${code === 'AC' ? tempUnit() : ' g/m³'}`);
+    } catch (_) {
+      await fetchState();
+      showToast(`Failed to update ${code} step`);
+    }
   }
 
   function adjustClimateSetting(code, field, dir) {
@@ -3921,6 +3988,15 @@
   }
   if (el.settingsView) {
     el.settingsView.addEventListener('click', (e) => {
+      const stepBtn = e.target.closest?.('[data-step-app][data-step-val]');
+      if (stepBtn) {
+        const code = stepBtn.getAttribute('data-step-app');
+        const stepVal = Number(stepBtn.getAttribute('data-step-val'));
+        if ((code === 'AC' || code === 'DEH') && Number.isFinite(stepVal) && stepVal > 0) {
+          saveClimateStep(code, stepVal);
+        }
+        return;
+      }
       const btn = e.target.closest?.('[data-setting-app][data-setting-field][data-setting-dir]');
       if (!btn) return;
       const code = btn.getAttribute('data-setting-app');

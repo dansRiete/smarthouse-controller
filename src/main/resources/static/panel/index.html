@@ -10,7 +10,7 @@
   <title>SmartHouse Panel</title>
   <link rel="icon" type="image/png" href="logo.png?v=1">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=62">
+  <link rel="stylesheet" href="style.css?v=63">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -384,6 +384,21 @@
               <button class="settings-step-btn" type="button" data-setting-app="AC" data-setting-field="minimumOffCycleMinutes" data-setting-dir="1" aria-label="Increase AC minimum OFF time">+</button>
             </div>
           </div>
+
+          <div class="settings-divider"></div>
+          <div class="settings-section-label">CONTROL STEP</div>
+
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="settings-row-title">Setpoint Step</div>
+              <div id="setAcStepSub" class="settings-row-sub">+/− increment in °F</div>
+            </div>
+            <div id="setAcStepGroup" class="settings-seg" role="group" aria-label="AC setpoint step">
+              <button class="settings-seg-btn" type="button" data-step-app="AC" data-step-val="0.25">0.25°</button>
+              <button class="settings-seg-btn" type="button" data-step-app="AC" data-step-val="0.5">0.5°</button>
+              <button class="settings-seg-btn" type="button" data-step-app="AC" data-step-val="1">1°</button>
+            </div>
+          </div>
         </article>
 
         <article class="settings-card settings-card-deh">
@@ -442,6 +457,22 @@
               <button class="settings-step-btn" type="button" data-setting-app="DEH" data-setting-field="minimumOffCycleMinutes" data-setting-dir="-1" aria-label="Decrease DEH minimum OFF time">−</button>
               <span id="setDehMinOffVal" class="settings-step-val">--</span>
               <button class="settings-step-btn" type="button" data-setting-app="DEH" data-setting-field="minimumOffCycleMinutes" data-setting-dir="1" aria-label="Increase DEH minimum OFF time">+</button>
+            </div>
+          </div>
+
+          <div class="settings-divider"></div>
+          <div class="settings-section-label">CONTROL STEP</div>
+
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="settings-row-title">Setpoint Step (AH)</div>
+              <div class="settings-row-sub">+/− increment in g/m³</div>
+            </div>
+            <div id="setDehStepGroup" class="settings-seg" role="group" aria-label="DEH setpoint step">
+              <button class="settings-seg-btn" type="button" data-step-app="DEH" data-step-val="0.1">0.1</button>
+              <button class="settings-seg-btn" type="button" data-step-app="DEH" data-step-val="0.25">0.25</button>
+              <button class="settings-seg-btn" type="button" data-step-app="DEH" data-step-val="0.5">0.5</button>
+              <button class="settings-seg-btn" type="button" data-step-app="DEH" data-step-val="1">1</button>
             </div>
           </div>
         </article>
@@ -567,6 +598,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=70"></script>
+  <script src="app.js?v=71"></script>
 </body>
 </html>

@@ -5,6 +5,8 @@ import com.alexsoft.smarthouse.appliance.ApplianceService;
 import com.alexsoft.smarthouse.appliance.ApplianceState;
 import com.alexsoft.smarthouse.appliance.BalconyDoorClimateService;
 import com.alexsoft.smarthouse.appliance.GadgetPlaytimeService;
+import com.alexsoft.smarthouse.core.GlobalSetting;
+import com.alexsoft.smarthouse.core.GlobalSettingRepository;
 import com.alexsoft.smarthouse.core.PanelAuditService;
 import com.alexsoft.smarthouse.environment.IndicationServiceV3;
 import com.alexsoft.smarthouse.environment.IndicationV3;
@@ -49,6 +51,7 @@ class PanelControllerTest {
   @Mock NodeRedLightsClient nodeRedLightsClient;
   @Mock GadgetPlaytimeService gadgetPlaytimeService;
   @Mock PanelAuditService panelAuditService;
+  @Mock GlobalSettingRepository globalSettingRepository;
 
   @InjectMocks PanelController panelController;
 
@@ -538,5 +541,29 @@ class PanelControllerTest {
         eq(req),
         any()
     );
+  }
+
+  @Test
+  void climateSteps_defaultsPersistsAndRejectsInvalidValues() {
+    when(applianceService.getAllAppliances()).thenReturn(List.of());
+    PanelController.PanelStateResponse defaults = panelController.buildPanelState(NOW);
+    assertThat(defaults.acSettingStep(), is(0.5));
+    assertThat(defaults.dehSettingStep(), is(0.25));
+
+    when(globalSettingRepository.findById("ac_setting_step"))
+        .thenReturn(Optional.of(GlobalSetting.builder().key("ac_setting_step").value("0.25").build()));
+    when(globalSettingRepository.findById("deh_setting_step"))
+        .thenReturn(Optional.of(GlobalSetting.builder().key("deh_setting_step").value("0.5").build()));
+
+    HttpServletRequest req = mock(HttpServletRequest.class);
+    var resp = panelController.updateClimateSteps(
+        new PanelController.ClimateStepsRequest(0.25, 0.5), "web-desktop", req);
+    assertThat(resp.getStatusCode().value(), is(200));
+    assertThat(resp.getBody().acSettingStep(), is(0.25));
+    assertThat(resp.getBody().dehSettingStep(), is(0.5));
+
+    var badResp = panelController.updateClimateSteps(
+        new PanelController.ClimateStepsRequest(0.33, null), "web-desktop", req);
+    assertThat(badResp.getStatusCode().value(), is(400));
   }
 }

@@ -4132,6 +4132,48 @@ body.embed-desktop .intercom-thread {
   color: var(--amber);
 }
 
+.settings-seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.settings-seg-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.settings-seg-btn:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.settings-card-ac .settings-seg-btn.active {
+  background: var(--blue-bg);
+  color: var(--blue);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
+}
+
+.settings-card-deh .settings-seg-btn.active {
+  background: var(--green-bg);
+  color: var(--green);
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.45);
+}
+
 @media (max-width: 720px) {
   .settings-grid {
     grid-template-columns: 1fr;
