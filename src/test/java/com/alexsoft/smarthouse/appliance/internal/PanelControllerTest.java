@@ -86,6 +86,8 @@ class PanelControllerTest {
     deh.setActualRh(52.0);
     deh.setHysteresisOn(0.5);
     deh.setHysteresisOff(0.5);
+    deh.setMinimumOnCycleMinutes(30);
+    deh.setMinimumOffCycleMinutes(10);
     deh.setZigbee2MqttTopic("zigbee2mqtt/lr-sp-dehumidifier/set");
     deh.setSwitchedOn(NOW.minusMinutes(20));
 
@@ -117,10 +119,14 @@ class PanelControllerTest {
     PanelController.ApplianceView acView = state.appliances().get("AC");
     assertThat(acView.target(), is(24.94)); // OFF: setting + hystOn
     assertThat(acView.lockedRemainingSeconds(), is(600L));
+    assertThat(acView.minimumOnCycleMinutes(), is(nullValue()));
+    assertThat(acView.minimumOffCycleMinutes(), is(nullValue()));
 
     PanelController.ApplianceView dehView = state.appliances().get("DEH");
     assertThat(dehView.target(), is(9.5)); // ON: setting - hystOff
     assertThat(dehView.lockedRemainingSeconds(), is(nullValue()));
+    assertThat(dehView.minimumOnCycleMinutes(), is(30));
+    assertThat(dehView.minimumOffCycleMinutes(), is(10));
 
     assertThat(state.rooms(), hasSize(2));
     assertThat(state.rooms().get(0).locationId(), is("LIVING-ROOM"));
@@ -152,6 +158,8 @@ class PanelControllerTest {
     deh.setSetting(10.0);
     deh.setHysteresisOn(0.5);
     deh.setHysteresisOff(0.5);
+    deh.setMinimumOnCycleMinutes(30);
+    deh.setMinimumOffCycleMinutes(10);
     deh.setZigbee2MqttTopic("zigbee2mqtt/lr-sp-dehumidifier/set");
     deh.setSwitchedOn(NOW.minusMinutes(10));
 
@@ -173,6 +181,8 @@ class PanelControllerTest {
     deh.setSetting(10.0);
     deh.setHysteresisOn(0.5);
     deh.setHysteresisOff(0.5);
+    deh.setMinimumOnCycleMinutes(30);
+    deh.setMinimumOffCycleMinutes(10);
     deh.setZigbee2MqttTopic("zigbee2mqtt/lr-sp-dehumidifier/set");
     deh.setSwitchedOn(NOW.minusMinutes(2));
 

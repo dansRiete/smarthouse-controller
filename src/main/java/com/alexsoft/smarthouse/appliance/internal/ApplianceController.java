@@ -137,10 +137,24 @@ public class ApplianceController {
                         }
                         break;
                     case "hysteresisOn":
-                        appliance.setHysteresisOn(Double.valueOf(value.toString()));
+                        double hystOn = Double.parseDouble(value.toString());
+                        if (!Double.isFinite(hystOn) || hystOn < 0.0) {
+                            throw new IllegalArgumentException("Field 'hysteresisOn' must be >= 0");
+                        }
+                        appliance.setHysteresisOn(hystOn);
                         break;
                     case "hysteresisOff":
-                        appliance.setHysteresisOff(Double.valueOf(value.toString()));
+                        double hystOff = Double.parseDouble(value.toString());
+                        if (!Double.isFinite(hystOff) || hystOff < 0.0) {
+                            throw new IllegalArgumentException("Field 'hysteresisOff' must be >= 0");
+                        }
+                        appliance.setHysteresisOff(hystOff);
+                        break;
+                    case "minimumOnCycleMinutes":
+                        appliance.setMinimumOnCycleMinutes(parseCycleMinutes("minimumOnCycleMinutes", value));
+                        break;
+                    case "minimumOffCycleMinutes":
+                        appliance.setMinimumOffCycleMinutes(parseCycleMinutes("minimumOffCycleMinutes", value));
                         break;
                     case "referenceSensors":
                         appliance.setReferenceSensors((List<String>) value);
@@ -228,10 +242,31 @@ public class ApplianceController {
         return data;
     }
 
+    private static Integer parseCycleMinutes(String fieldName, Object value) {
+        if (value == null) {
+            return null;
+        }
+        String raw = value.toString().trim();
+        if (raw.isEmpty() || "null".equalsIgnoreCase(raw)) {
+            return null;
+        }
+        int minutes;
+        try {
+            double parsed = Double.parseDouble(raw);
+            if (!Double.isFinite(parsed) || Math.floor(parsed) != parsed) {
+                throw new IllegalArgumentException("Field '" + fieldName + "' must be an integer");
+            }
+            minutes = (int) parsed;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Field '" + fieldName + "' must be an integer", e);
+        }
+        if (minutes < 0 || minutes > 240) {
+            throw new IllegalArgumentException("Field '" + fieldName + "' must be between 0 and 240");
+        }
+        return minutes == 0 ? null : minutes;
+    }
+
     private static String extractIp(HttpServletRequest request) {
         return PanelAuditService.extractClientIp(request);
     }
-
-
-
 }

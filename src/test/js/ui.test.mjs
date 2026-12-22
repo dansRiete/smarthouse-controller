@@ -1634,3 +1634,110 @@ test('AC control mode switcher: toggles TEMP vs AH, updates widget labels, greys
     assert.equal(dehControlBadge.classList.contains('hidden'), true, `${label}: DEH badge hidden again`);
   }
 });
+
+test('Settings view opens via gear button, renders AC/DEH hysteresis & cycle timers, and saves changes via PATCH', async () => {
+  for (const [label, htmlPath, jsPath] of [
+    ['panel', PANEL_HTML_PATH, PANEL_JS_PATH],
+    ['web', WEB_HTML_PATH, WEB_JS_PATH]
+  ]) {
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.appliances.AC.setting = 25.0;
+        s.appliances.AC.hysteresisOn = 0.5;
+        s.appliances.AC.hysteresisOff = 0.5;
+        s.appliances.AC.minimumOnCycleMinutes = null;
+        s.appliances.AC.minimumOffCycleMinutes = null;
+        s.appliances.DEH.setting = 9.9;
+        s.appliances.DEH.hysteresisOn = 0.5;
+        s.appliances.DEH.hysteresisOff = 0.5;
+        s.appliances.DEH.minimumOnCycleMinutes = 30;
+        s.appliances.DEH.minimumOffCycleMinutes = 10;
+        return s;
+      }
+    });
+    await app.flushMicrotasks();
+
+    const settingsBtn = app.elementsById.get('settingsBtn');
+    const settingsView = app.elementsById.get('settingsView');
+    const settingsBackBtn = app.elementsById.get('settingsBackBtn');
+    const controlsView = app.elementsById.get('controlsView');
+
+    assert.ok(settingsBtn, `${label}: settings gear button exists`);
+    assert.ok(settingsView, `${label}: settings view exists`);
+    assert.equal(settingsView.classList.contains('hidden'), true, `${label}: settings hidden initially`);
+
+    // Open Settings
+    settingsBtn.dispatch('click');
+    await app.flushMicrotasks();
+
+    assert.equal(settingsView.classList.contains('hidden'), false, `${label}: settings visible after click`);
+    assert.equal(controlsView.classList.contains('hidden'), true, `${label}: controls hidden while settings open`);
+    assert.equal(settingsBtn.classList.contains('settings-active'), true, `${label}: gear button active`);
+
+    // Default °F display for AC and g/m³ for DEH
+    assert.equal(app.elementsById.get('setAcHystOnVal').textContent, '+0.9°F', `${label}: AC hyst up in °F`);
+    assert.equal(app.elementsById.get('setAcHystOffVal').textContent, '−0.9°F', `${label}: AC hyst down in °F`);
+    assert.equal(app.elementsById.get('setAcMinOnVal').textContent, 'Off', `${label}: AC min ON Off`);
+    assert.equal(app.elementsById.get('setAcMinOffVal').textContent, 'Off', `${label}: AC min OFF Off`);
+    assert.equal(app.elementsById.get('setDehHystOnVal').textContent, '+0.5', `${label}: DEH hyst up`);
+    assert.equal(app.elementsById.get('setDehHystOffVal').textContent, '−0.5', `${label}: DEH hyst down`);
+    assert.equal(app.elementsById.get('setDehMinOnVal').textContent, '30m', `${label}: DEH min ON 30m`);
+    assert.equal(app.elementsById.get('setDehMinOffVal').textContent, '10m', `${label}: DEH min OFF 10m`);
+
+    // Toggle to °C and confirm live unit update
+    app.elementsById.get('unitToggleBtn').dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(app.elementsById.get('setAcHystOnVal').textContent, '+0.5°C', `${label}: AC hyst up in °C`);
+    assert.equal(app.elementsById.get('setAcHystOnSub').textContent, 'Turns ON at 25.5°C', `${label}: AC ON threshold in °C`);
+
+    // Click AC minimum ON +1 and DEH hysteresisOn +0.1
+    const acMinOnInc = {
+      closest: (sel) => (sel.includes('data-setting-app') ? {
+        getAttribute: (name) => ({
+          'data-setting-app': 'AC',
+          'data-setting-field': 'minimumOnCycleMinutes',
+          'data-setting-dir': '1'
+        }[name] || null)
+      } : null)
+    };
+    settingsView.dispatch('click', { target: acMinOnInc });
+    assert.equal(app.elementsById.get('setAcMinOnVal').textContent, '1m', `${label}: AC min ON increments immediately`);
+
+    const dehHystInc = {
+      closest: (sel) => (sel.includes('data-setting-app') ? {
+        getAttribute: (name) => ({
+          'data-setting-app': 'DEH',
+          'data-setting-field': 'hysteresisOn',
+          'data-setting-dir': '1'
+        }[name] || null)
+      } : null)
+    };
+    settingsView.dispatch('click', { target: dehHystInc });
+    assert.equal(app.elementsById.get('setDehHystOnVal').textContent, '+0.6', `${label}: DEH hyst up increments immediately`);
+
+    // Fire debounced timers (400ms)
+    for (const t of app.scheduledTimeouts) {
+      if (!t.cleared && t.ms === 400) {
+        t.fn();
+      }
+    }
+    await app.flushMicrotasks();
+
+    const acPatch = app.fetchCalls.find(c => c.method === 'PATCH' && c.url.includes('/appliances/AC'));
+    assert.ok(acPatch, `${label}: debounced PATCH sent for AC`);
+    assert.deepEqual(acPatch.body, { minimumOnCycleMinutes: 1 }, `${label}: AC PATCH payload`);
+
+    const dehPatch = app.fetchCalls.find(c => c.method === 'PATCH' && c.url.includes('/appliances/DEH'));
+    assert.ok(dehPatch, `${label}: debounced PATCH sent for DEH`);
+    assert.deepEqual(dehPatch.body, { hysteresisOn: 0.6 }, `${label}: DEH PATCH payload`);
+
+    // Close via Back button
+    settingsBackBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(settingsView.classList.contains('hidden'), true, `${label}: settings hidden after Back`);
+    assert.equal(controlsView.classList.contains('hidden'), false, `${label}: controls restored after Back`);
+    assert.equal(settingsBtn.classList.contains('settings-active'), false, `${label}: gear button inactive`);
+  }
+});

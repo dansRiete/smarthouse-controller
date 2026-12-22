@@ -10,7 +10,7 @@
   <title>SmartHouse Panel</title>
   <link rel="icon" type="image/png" href="logo.png?v=1">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=61">
+  <link rel="stylesheet" href="style.css?v=62">
 </head>
 <body>
   <div id="panelRoot" class="panel-root">
@@ -60,6 +60,12 @@
             <line x1="8" y1="21" x2="16" y2="21"/>
           </svg>
           <span id="intercomDot" class="mic-unread-dot hidden"></span>
+        </button>
+        <button id="settingsBtn" class="icon-btn icon-btn-settings" type="button" title="Climate Control Settings" aria-label="Settings">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
         </button>
         <button id="unitToggleBtn" class="icon-btn" type="button" title="Switch to °C / °F">°C</button>
         <span id="connDot" class="conn-dot conn-pending" title="Connection status"></span>
@@ -306,6 +312,141 @@
         <div class="lights-loading">Loading gadget playtime…</div>
       </div>
     </section>
+
+    <!-- Settings Panel (opened by tapping the gear button) -->
+    <section id="settingsView" class="settings-view hidden" aria-label="Climate control settings">
+      <div class="lights-bar settings-bar">
+        <div class="lights-title-group">
+          <span class="lights-heading">SETTINGS</span>
+          <span class="settings-subtitle">CLIMATE CONTROL</span>
+        </div>
+        <div class="lights-actions">
+          <button id="settingsBackBtn" class="lights-act-btn" type="button">← Back</button>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        <article class="settings-card settings-card-ac">
+          <div class="settings-card-header">
+            <span class="settings-card-eyebrow settings-eyebrow-ac">CLIMATE · AC</span>
+            <span id="setAcBandPill" class="settings-band-pill">SET -- · OFF -- / ON --</span>
+          </div>
+
+          <div class="settings-section-label">HYSTERESIS</div>
+
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="settings-row-title">Hysteresis Up (Turn ON)</div>
+              <div id="setAcHystOnSub" class="settings-row-sub">Turns ON at --</div>
+            </div>
+            <div class="settings-stepper">
+              <button class="settings-step-btn" type="button" data-setting-app="AC" data-setting-field="hysteresisOn" data-setting-dir="-1" aria-label="Decrease AC hysteresis up">−</button>
+              <span id="setAcHystOnVal" class="settings-step-val">--</span>
+              <button class="settings-step-btn" type="button" data-setting-app="AC" data-setting-field="hysteresisOn" data-setting-dir="1" aria-label="Increase AC hysteresis up">+</button>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="settings-row-title">Hysteresis Down (Turn OFF)</div>
+              <div id="setAcHystOffSub" class="settings-row-sub">Turns OFF at --</div>
+            </div>
+            <div class="settings-stepper">
+              <button class="settings-step-btn" type="button" data-setting-app="AC" data-setting-field="hysteresisOff" data-setting-dir="-1" aria-label="Decrease AC hysteresis down">−</button>
+              <span id="setAcHystOffVal" class="settings-step-val">--</span>
+              <button class="settings-step-btn" type="button" data-setting-app="AC" data-setting-field="hysteresisOff" data-setting-dir="1" aria-label="Increase AC hysteresis down">+</button>
+            </div>
+          </div>
+
+          <div class="settings-divider"></div>
+          <div class="settings-section-label">CYCLE TIMERS</div>
+
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="settings-row-title">Minimum Time ON</div>
+              <div class="settings-row-sub">Stay ON at least</div>
+            </div>
+            <div class="settings-stepper">
+              <button class="settings-step-btn" type="button" data-setting-app="AC" data-setting-field="minimumOnCycleMinutes" data-setting-dir="-1" aria-label="Decrease AC minimum ON time">−</button>
+              <span id="setAcMinOnVal" class="settings-step-val">--</span>
+              <button class="settings-step-btn" type="button" data-setting-app="AC" data-setting-field="minimumOnCycleMinutes" data-setting-dir="1" aria-label="Increase AC minimum ON time">+</button>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="settings-row-title">Minimum Time OFF</div>
+              <div class="settings-row-sub">Stay OFF at least · Firmware enforces ≥5m</div>
+            </div>
+            <div class="settings-stepper">
+              <button class="settings-step-btn" type="button" data-setting-app="AC" data-setting-field="minimumOffCycleMinutes" data-setting-dir="-1" aria-label="Decrease AC minimum OFF time">−</button>
+              <span id="setAcMinOffVal" class="settings-step-val">--</span>
+              <button class="settings-step-btn" type="button" data-setting-app="AC" data-setting-field="minimumOffCycleMinutes" data-setting-dir="1" aria-label="Increase AC minimum OFF time">+</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="settings-card settings-card-deh">
+          <div class="settings-card-header">
+            <span class="settings-card-eyebrow settings-eyebrow-deh">HUMIDITY · DEH</span>
+            <span id="setDehBandPill" class="settings-band-pill">SET -- · OFF -- / ON --</span>
+          </div>
+
+          <div class="settings-section-label">HYSTERESIS</div>
+
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="settings-row-title">Hysteresis Up (Turn ON)</div>
+              <div id="setDehHystOnSub" class="settings-row-sub">Turns ON at --</div>
+            </div>
+            <div class="settings-stepper">
+              <button class="settings-step-btn" type="button" data-setting-app="DEH" data-setting-field="hysteresisOn" data-setting-dir="-1" aria-label="Decrease DEH hysteresis up">−</button>
+              <span id="setDehHystOnVal" class="settings-step-val">--</span>
+              <button class="settings-step-btn" type="button" data-setting-app="DEH" data-setting-field="hysteresisOn" data-setting-dir="1" aria-label="Increase DEH hysteresis up">+</button>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="settings-row-title">Hysteresis Down (Turn OFF)</div>
+              <div id="setDehHystOffSub" class="settings-row-sub">Turns OFF at --</div>
+            </div>
+            <div class="settings-stepper">
+              <button class="settings-step-btn" type="button" data-setting-app="DEH" data-setting-field="hysteresisOff" data-setting-dir="-1" aria-label="Decrease DEH hysteresis down">−</button>
+              <span id="setDehHystOffVal" class="settings-step-val">--</span>
+              <button class="settings-step-btn" type="button" data-setting-app="DEH" data-setting-field="hysteresisOff" data-setting-dir="1" aria-label="Increase DEH hysteresis down">+</button>
+            </div>
+          </div>
+
+          <div class="settings-divider"></div>
+          <div class="settings-section-label">CYCLE TIMERS</div>
+
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="settings-row-title">Minimum Time ON</div>
+              <div class="settings-row-sub">Stay ON at least</div>
+            </div>
+            <div class="settings-stepper">
+              <button class="settings-step-btn" type="button" data-setting-app="DEH" data-setting-field="minimumOnCycleMinutes" data-setting-dir="-1" aria-label="Decrease DEH minimum ON time">−</button>
+              <span id="setDehMinOnVal" class="settings-step-val">--</span>
+              <button class="settings-step-btn" type="button" data-setting-app="DEH" data-setting-field="minimumOnCycleMinutes" data-setting-dir="1" aria-label="Increase DEH minimum ON time">+</button>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <div class="settings-row-title">Minimum Time OFF</div>
+              <div class="settings-row-sub">Stay OFF at least</div>
+            </div>
+            <div class="settings-stepper">
+              <button class="settings-step-btn" type="button" data-setting-app="DEH" data-setting-field="minimumOffCycleMinutes" data-setting-dir="-1" aria-label="Decrease DEH minimum OFF time">−</button>
+              <span id="setDehMinOffVal" class="settings-step-val">--</span>
+              <button class="settings-step-btn" type="button" data-setting-app="DEH" data-setting-field="minimumOffCycleMinutes" data-setting-dir="1" aria-label="Increase DEH minimum OFF time">+</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
   </div>
 
   <!-- Cumulative Lock Modal -->
@@ -426,6 +567,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=68"></script>
+  <script src="app.js?v=69"></script>
 </body>
 </html>

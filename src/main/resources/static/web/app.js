@@ -223,6 +223,23 @@
     lightsAllOffBtn: document.getElementById('lightsAllOffBtn'),
     lightsUnlockBtn: document.getElementById('lightsUnlockBtn'),
     lightsGrid: document.getElementById('lightsGrid'),
+    settingsBtn: document.getElementById('settingsBtn'),
+    settingsView: document.getElementById('settingsView'),
+    settingsBackBtn: document.getElementById('settingsBackBtn'),
+    setAcBandPill: document.getElementById('setAcBandPill'),
+    setAcHystOnVal: document.getElementById('setAcHystOnVal'),
+    setAcHystOnSub: document.getElementById('setAcHystOnSub'),
+    setAcHystOffVal: document.getElementById('setAcHystOffVal'),
+    setAcHystOffSub: document.getElementById('setAcHystOffSub'),
+    setAcMinOnVal: document.getElementById('setAcMinOnVal'),
+    setAcMinOffVal: document.getElementById('setAcMinOffVal'),
+    setDehBandPill: document.getElementById('setDehBandPill'),
+    setDehHystOnVal: document.getElementById('setDehHystOnVal'),
+    setDehHystOnSub: document.getElementById('setDehHystOnSub'),
+    setDehHystOffVal: document.getElementById('setDehHystOffVal'),
+    setDehHystOffSub: document.getElementById('setDehHystOffSub'),
+    setDehMinOnVal: document.getElementById('setDehMinOnVal'),
+    setDehMinOffVal: document.getElementById('setDehMinOffVal'),
     chartsView: document.getElementById('chartsView'),
     weatherCard: document.getElementById('weatherCard'),
     weatherSearchWrap: document.getElementById('weatherSearchWrap'),
@@ -806,6 +823,9 @@
     renderCo2(rooms);
     renderVentilated(rooms, d.serverTimeUtc);
     updateClimateFrame();
+    if (state.activeTab === 'settings') {
+      renderSettings();
+    }
 
     // DEH + FAN card (pure % display, AH-backed logic)
     const deh = d.appliances && d.appliances.DEH;
@@ -3074,11 +3094,13 @@
   }
 
   function openTripWeather() {
-    const wasOverlay = state.activeTab === 'charts' || state.activeTab === 'lights' || state.activeTab === 'gadgets';
+    const wasOverlay = state.activeTab === 'charts' || state.activeTab === 'lights' || state.activeTab === 'gadgets' || state.activeTab === 'settings';
     if (state.activeTab === 'lights') {
       closeLights(true, true);
     } else if (state.activeTab === 'gadgets') {
       closeGadgets(true, true);
+    } else if (state.activeTab === 'settings') {
+      closeSettings(true, true);
     }
     state.tripMode = true;
     state.weatherLocation = {
@@ -3101,6 +3123,7 @@
     updateLightsButton();
     updateTripButton();
     updateGadgetsButton();
+    updateSettingsButton();
     updateClimateFrame();
     renderCharts(true);
     auditUiAction('weather.trip', 'WEATHER', {
@@ -3117,12 +3140,14 @@
   }
 
   function openChart(mode) {
-    const wasOverlay = state.activeTab === 'charts' || state.activeTab === 'lights' || state.activeTab === 'gadgets';
+    const wasOverlay = state.activeTab === 'charts' || state.activeTab === 'lights' || state.activeTab === 'gadgets' || state.activeTab === 'settings';
     const wasTrip = state.tripMode;
     if (state.activeTab === 'lights') {
       closeLights(true, true);
     } else if (state.activeTab === 'gadgets') {
       closeGadgets(true, true);
+    } else if (state.activeTab === 'settings') {
+      closeSettings(true, true);
     }
     if (wasTrip) {
       resetWeatherToHome(true);
@@ -3145,6 +3170,7 @@
     updateLightsButton();
     updateTripButton();
     updateGadgetsButton();
+    updateSettingsButton();
     updateClimateFrame();
     renderCharts(wasTrip);
     auditUiAction('charts.open', 'CHARTS', {
@@ -3304,11 +3330,13 @@
   }
 
   function openLights() {
-    const wasOverlay = state.activeTab === 'charts' || state.activeTab === 'lights' || state.activeTab === 'gadgets';
+    const wasOverlay = state.activeTab === 'charts' || state.activeTab === 'lights' || state.activeTab === 'gadgets' || state.activeTab === 'settings';
     if (state.activeTab === 'charts') {
       closeCharts(true, true);
     } else if (state.activeTab === 'gadgets') {
       closeGadgets(true, true);
+    } else if (state.activeTab === 'settings') {
+      closeSettings(true, true);
     }
     state.activeTab = 'lights';
     el.controlsView.classList.add('hidden');
@@ -3318,6 +3346,7 @@
     if (el.androidMenuBtn) el.androidMenuBtn.classList.add('home-clickable');
     updateLightsButton();
     updateGadgetsButton();
+    updateSettingsButton();
     updateClimateFrame();
     if (state.lightsData) {
       renderLights();
@@ -3695,11 +3724,13 @@
   }
 
   function openGadgets() {
-    const wasOverlay = state.activeTab === 'charts' || state.activeTab === 'lights' || state.activeTab === 'gadgets';
+    const wasOverlay = state.activeTab === 'charts' || state.activeTab === 'lights' || state.activeTab === 'gadgets' || state.activeTab === 'settings';
     if (state.activeTab === 'charts') {
       closeCharts(true, true);
     } else if (state.activeTab === 'lights') {
       closeLights(true, true);
+    } else if (state.activeTab === 'settings') {
+      closeSettings(true, true);
     }
     state.activeTab = 'gadgets';
     el.controlsView.classList.add('hidden');
@@ -3710,6 +3741,7 @@
     updateLightsButton();
     updateTripButton();
     updateGadgetsButton();
+    updateSettingsButton();
     updateClimateFrame();
     if (state.gadgetsDetail) {
       renderGadgets();
@@ -3744,6 +3776,228 @@
       }
     }
     updateGadgetsButton();
+    updateSettingsButton();
+    updateClimateFrame();
+  }
+
+  const settingsPending = { AC: {}, DEH: {} };
+  const settingsTimers = { AC: null, DEH: null };
+
+  function updateSettingsButton() {
+    if (!el.settingsBtn) return;
+    el.settingsBtn.classList.toggle('settings-active', state.activeTab === 'settings');
+  }
+
+  function getEffectiveClimateSetting(code, field) {
+    if (Object.prototype.hasOwnProperty.call(settingsPending[code], field)) {
+      return settingsPending[code][field];
+    }
+    const app = state.data && state.data.appliances && state.data.appliances[code];
+    return app ? app[field] : null;
+  }
+
+  function isClimateSettingDirty(code, field) {
+    return Object.prototype.hasOwnProperty.call(settingsPending[code], field);
+  }
+
+  function formatCycleMinutes(val) {
+    const num = Number(val);
+    if (!Number.isFinite(num) || num <= 0) return 'Off';
+    return `${Math.round(num)}m`;
+  }
+
+  function renderSettings() {
+    const appliances = state.data && state.data.appliances;
+    const ac = appliances && appliances.AC;
+    const deh = appliances && appliances.DEH;
+
+    if (ac) {
+      const setC = ac.setting != null ? Number(ac.setting) : null;
+      const hystOnC = Math.max(0, Number(getEffectiveClimateSetting('AC', 'hysteresisOn')) || 0);
+      const hystOffC = Math.max(0, Number(getEffectiveClimateSetting('AC', 'hysteresisOff')) || 0);
+      const minOn = getEffectiveClimateSetting('AC', 'minimumOnCycleMinutes');
+      const minOff = getEffectiveClimateSetting('AC', 'minimumOffCycleMinutes');
+
+      if (state.useFahrenheit) {
+        const hystOnF = (hystOnC * 9) / 5;
+        const hystOffF = (hystOffC * 9) / 5;
+        if (el.setAcHystOnVal) {
+          el.setAcHystOnVal.textContent = `+${hystOnF.toFixed(1)}°F`;
+          el.setAcHystOnVal.classList.toggle('is-dirty', isClimateSettingDirty('AC', 'hysteresisOn'));
+        }
+        if (el.setAcHystOffVal) {
+          el.setAcHystOffVal.textContent = `−${hystOffF.toFixed(1)}°F`;
+          el.setAcHystOffVal.classList.toggle('is-dirty', isClimateSettingDirty('AC', 'hysteresisOff'));
+        }
+        if (setC != null) {
+          const setF = cToF(setC);
+          const onF = cToF(setC + hystOnC);
+          const offF = cToF(setC - hystOffC);
+          if (el.setAcBandPill) el.setAcBandPill.textContent = `SET ${setF.toFixed(1)}°F · OFF ${offF.toFixed(1)}° / ON ${onF.toFixed(1)}°`;
+          if (el.setAcHystOnSub) el.setAcHystOnSub.textContent = `Turns ON at ${onF.toFixed(1)}°F`;
+          if (el.setAcHystOffSub) el.setAcHystOffSub.textContent = `Turns OFF at ${offF.toFixed(1)}°F`;
+        }
+      } else {
+        if (el.setAcHystOnVal) {
+          el.setAcHystOnVal.textContent = `+${hystOnC.toFixed(1)}°C`;
+          el.setAcHystOnVal.classList.toggle('is-dirty', isClimateSettingDirty('AC', 'hysteresisOn'));
+        }
+        if (el.setAcHystOffVal) {
+          el.setAcHystOffVal.textContent = `−${hystOffC.toFixed(1)}°C`;
+          el.setAcHystOffVal.classList.toggle('is-dirty', isClimateSettingDirty('AC', 'hysteresisOff'));
+        }
+        if (setC != null) {
+          const onC = setC + hystOnC;
+          const offC = setC - hystOffC;
+          if (el.setAcBandPill) el.setAcBandPill.textContent = `SET ${setC.toFixed(1)}°C · OFF ${offC.toFixed(1)}° / ON ${onC.toFixed(1)}°`;
+          if (el.setAcHystOnSub) el.setAcHystOnSub.textContent = `Turns ON at ${onC.toFixed(1)}°C`;
+          if (el.setAcHystOffSub) el.setAcHystOffSub.textContent = `Turns OFF at ${offC.toFixed(1)}°C`;
+        }
+      }
+
+      if (el.setAcMinOnVal) {
+        const txt = formatCycleMinutes(minOn);
+        el.setAcMinOnVal.textContent = txt;
+        el.setAcMinOnVal.classList.toggle('is-off', txt === 'Off');
+        el.setAcMinOnVal.classList.toggle('is-dirty', isClimateSettingDirty('AC', 'minimumOnCycleMinutes'));
+      }
+      if (el.setAcMinOffVal) {
+        const txt = formatCycleMinutes(minOff);
+        el.setAcMinOffVal.textContent = txt;
+        el.setAcMinOffVal.classList.toggle('is-off', txt === 'Off');
+        el.setAcMinOffVal.classList.toggle('is-dirty', isClimateSettingDirty('AC', 'minimumOffCycleMinutes'));
+      }
+    }
+
+    if (deh) {
+      const setAh = deh.setting != null ? Number(deh.setting) : null;
+      const hystOnAh = Math.max(0, Number(getEffectiveClimateSetting('DEH', 'hysteresisOn')) || 0);
+      const hystOffAh = Math.max(0, Number(getEffectiveClimateSetting('DEH', 'hysteresisOff')) || 0);
+      const minOn = getEffectiveClimateSetting('DEH', 'minimumOnCycleMinutes');
+      const minOff = getEffectiveClimateSetting('DEH', 'minimumOffCycleMinutes');
+
+      if (el.setDehHystOnVal) {
+        el.setDehHystOnVal.textContent = `+${hystOnAh.toFixed(1)}`;
+        el.setDehHystOnVal.classList.toggle('is-dirty', isClimateSettingDirty('DEH', 'hysteresisOn'));
+      }
+      if (el.setDehHystOffVal) {
+        el.setDehHystOffVal.textContent = `−${hystOffAh.toFixed(1)}`;
+        el.setDehHystOffVal.classList.toggle('is-dirty', isClimateSettingDirty('DEH', 'hysteresisOff'));
+      }
+      if (setAh != null) {
+        const onAh = setAh + hystOnAh;
+        const offAh = setAh - hystOffAh;
+        if (el.setDehBandPill) el.setDehBandPill.textContent = `SET ${setAh.toFixed(1)} g/m³ · OFF ${offAh.toFixed(1)} / ON ${onAh.toFixed(1)}`;
+        if (el.setDehHystOnSub) el.setDehHystOnSub.textContent = `Turns ON at ${onAh.toFixed(1)} g/m³`;
+        if (el.setDehHystOffSub) el.setDehHystOffSub.textContent = `Turns OFF at ${offAh.toFixed(1)} g/m³`;
+      }
+      if (el.setDehMinOnVal) {
+        const txt = formatCycleMinutes(minOn);
+        el.setDehMinOnVal.textContent = txt;
+        el.setDehMinOnVal.classList.toggle('is-off', txt === 'Off');
+        el.setDehMinOnVal.classList.toggle('is-dirty', isClimateSettingDirty('DEH', 'minimumOnCycleMinutes'));
+      }
+      if (el.setDehMinOffVal) {
+        const txt = formatCycleMinutes(minOff);
+        el.setDehMinOffVal.textContent = txt;
+        el.setDehMinOffVal.classList.toggle('is-off', txt === 'Off');
+        el.setDehMinOffVal.classList.toggle('is-dirty', isClimateSettingDirty('DEH', 'minimumOffCycleMinutes'));
+      }
+    }
+  }
+
+  function adjustClimateSetting(code, field, dir) {
+    if (!settingsPending[code]) return;
+    const isHyst = field === 'hysteresisOn' || field === 'hysteresisOff';
+    let nextVal;
+    if (isHyst) {
+      const cur = Math.max(0, Number(getEffectiveClimateSetting(code, field)) || 0);
+      if (code === 'AC' && state.useFahrenheit) {
+        const curF = (cur * 9) / 5;
+        const nextF = Math.max(0, Math.min(5.4, Math.round((curF + dir * 0.2) * 10) / 10));
+        nextVal = Math.round(((nextF * 5) / 9) * 100) / 100;
+      } else {
+        nextVal = Math.max(0, Math.min(3.0, Math.round((cur + dir * 0.1) * 10) / 10));
+      }
+    } else {
+      const cur = Math.max(0, Math.round(Number(getEffectiveClimateSetting(code, field)) || 0));
+      const nextMin = Math.max(0, Math.min(120, cur + dir));
+      nextVal = nextMin === 0 ? null : nextMin;
+    }
+
+    settingsPending[code][field] = nextVal;
+    renderSettings();
+
+    clearTimeout(settingsTimers[code]);
+    settingsTimers[code] = setTimeout(async () => {
+      const payload = { ...settingsPending[code] };
+      if (Object.keys(payload).length === 0) return;
+      try {
+        await patchApplianceRaw(code, payload);
+        for (const [k, v] of Object.entries(payload)) {
+          if (settingsPending[code][k] === v) {
+            delete settingsPending[code][k];
+          }
+        }
+        await fetchState();
+        showToast(`${code} settings saved`);
+      } catch (_) {
+        for (const [k, v] of Object.entries(payload)) {
+          if (settingsPending[code][k] === v) {
+            delete settingsPending[code][k];
+          }
+        }
+        renderSettings();
+        showToast(`Failed to update ${code} settings`);
+      }
+    }, 400);
+  }
+
+  function openSettings() {
+    const wasOverlay = state.activeTab === 'charts' || state.activeTab === 'lights' || state.activeTab === 'gadgets' || state.activeTab === 'settings';
+    if (state.activeTab === 'charts') {
+      closeCharts(true, true);
+    } else if (state.activeTab === 'lights') {
+      closeLights(true, true);
+    } else if (state.activeTab === 'gadgets') {
+      closeGadgets(true, true);
+    }
+    state.activeTab = 'settings';
+    el.controlsView.classList.add('hidden');
+    syncHomeChartsVisibility();
+    if (el.settingsView) el.settingsView.classList.remove('hidden');
+    if (el.brandHomeBtn) el.brandHomeBtn.classList.add('home-clickable');
+    if (el.androidMenuBtn) el.androidMenuBtn.classList.add('home-clickable');
+    updateLightsButton();
+    updateTripButton();
+    updateGadgetsButton();
+    updateSettingsButton();
+    updateClimateFrame();
+    renderSettings();
+    auditUiAction('settings.open', 'SETTINGS');
+    if (!wasOverlay) {
+      try {
+        history.pushState({ smarthouseView: 'overlay' }, '');
+      } catch (_) {}
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function closeSettings(fromPopState = false, keepHidden = false) {
+    if (el.settingsView) el.settingsView.classList.add('hidden');
+    if (!keepHidden) {
+      state.activeTab = 'controls';
+      el.controlsView.classList.remove('hidden');
+      syncHomeChartsVisibility();
+      if (el.brandHomeBtn) el.brandHomeBtn.classList.remove('home-clickable');
+      if (el.androidMenuBtn) el.androidMenuBtn.classList.remove('home-clickable');
+      if (!fromPopState && history.state && history.state.smarthouseView === 'overlay') {
+        try {
+          history.back();
+        } catch (_) {}
+      }
+    }
+    updateSettingsButton();
     updateClimateFrame();
   }
 
@@ -3777,6 +4031,8 @@
       closeLights(true);
     } else if (state.activeTab === 'gadgets') {
       closeGadgets(true);
+    } else if (state.activeTab === 'settings') {
+      closeSettings(true);
     }
   });
 
@@ -3797,6 +4053,8 @@
         closeCharts();
       } else if (state.activeTab === 'gadgets') {
         closeGadgets();
+      } else if (state.activeTab === 'settings') {
+        closeSettings();
       }
     }
   });
@@ -3829,6 +4087,37 @@
       } else if (state.activeTab === 'gadgets') {
         closeGadgets();
         auditUiAction('nav.home', 'NAV', { from: 'gadgets' });
+      } else if (state.activeTab === 'settings') {
+        closeSettings();
+        auditUiAction('nav.home', 'NAV', { from: 'settings' });
+      }
+    });
+  }
+  if (el.settingsBtn) {
+    el.settingsBtn.addEventListener('click', () => {
+      if (state.activeTab === 'settings') {
+        closeSettings();
+        auditUiAction('nav.home', 'NAV', { from: 'settings' });
+      } else {
+        openSettings();
+      }
+    });
+  }
+  if (el.settingsBackBtn) {
+    el.settingsBackBtn.addEventListener('click', () => {
+      closeSettings();
+      auditUiAction('nav.home', 'NAV', { from: 'settings' });
+    });
+  }
+  if (el.settingsView) {
+    el.settingsView.addEventListener('click', (e) => {
+      const btn = e.target.closest?.('[data-setting-app][data-setting-field][data-setting-dir]');
+      if (!btn) return;
+      const code = btn.getAttribute('data-setting-app');
+      const field = btn.getAttribute('data-setting-field');
+      const dir = Number(btn.getAttribute('data-setting-dir'));
+      if (code && field && (dir === 1 || dir === -1)) {
+        adjustClimateSetting(code, field, dir);
       }
     });
   }
@@ -4887,6 +5176,11 @@
           auditUiAction('nav.home', 'NAV', { from: 'gadgets' });
           return;
         }
+        if (state.activeTab === 'settings') {
+          closeSettings();
+          auditUiAction('nav.home', 'NAV', { from: 'settings' });
+          return;
+        }
         if (window.SmartHouseAndroid && typeof window.SmartHouseAndroid.openDrawer === 'function') {
           auditUiAction('android.drawer', 'NAV');
           window.SmartHouseAndroid.openDrawer();
@@ -4903,6 +5197,7 @@
     if (state.activeTab === 'charts') closeCharts(true);
     else if (state.activeTab === 'lights') closeLights(true);
     else if (state.activeTab === 'gadgets') closeGadgets(true);
+    else if (state.activeTab === 'settings') closeSettings(true);
   }
   window.smarthouseResetHome = resetToHomeScreen;
 

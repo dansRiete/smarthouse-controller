@@ -137,7 +137,7 @@ public class ApplianceFacade {
 
         if (switched && !appliance.isManuallyLocked()) {
             if (appliance.getState() == OFF) {
-                if (appliance.getMinimumOffCycleMinutes() != null) {
+                if (appliance.getMinimumOffCycleMinutes() != null && appliance.getMinimumOffCycleMinutes() > 0) {
                     appliance.setLocked(true);
                     LocalDateTime lockedUntilUtc = utc.plusMinutes(appliance.getMinimumOffCycleMinutes());
                     appliance.setLockedUntilUtc(lockedUntilUtc);
@@ -146,7 +146,7 @@ public class ApplianceFacade {
                             .data(Map.of("until", lockedUntilUtc.toString(), "rule", 5)).build());
                 }
             } else {
-                if (appliance.getMinimumOnCycleMinutes() != null) {
+                if (appliance.getMinimumOnCycleMinutes() != null && appliance.getMinimumOnCycleMinutes() > 0) {
                     appliance.setLocked(true);
                     LocalDateTime lockedUntilUtc = utc.plusMinutes(appliance.getMinimumOnCycleMinutes());
                     appliance.setLockedUntilUtc(lockedUntilUtc);
