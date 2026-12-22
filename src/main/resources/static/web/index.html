@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#080b12">
   <title>SmartHouse — Desktop Panel</title>
   <link rel="icon" type="image/png" href="../panel/logo.png?v=1">
-  <link rel="stylesheet" href="style.css?v=61">
+  <link rel="stylesheet" href="style.css?v=62">
 </head>
 <body>
   <div class="web-shell">
@@ -87,6 +87,10 @@
           <div class="card-title-group">
             <span class="card-eyebrow">CLIMATE · AC</span>
             <span id="acStatusPill" class="status-pill status-idle">IDLE</span>
+            <div id="acModeSwitch" class="ac-mode-switch" role="group" aria-label="AC control mode">
+              <button id="acModeTempBtn" class="ac-mode-btn active" data-ac-mode="TEMP" type="button" title="Control AC by temperature">TEMP</button>
+              <button id="acModeAhBtn" class="ac-mode-btn" data-ac-mode="AH" type="button" title="Control AC by humidity (AH)">AH</button>
+            </div>
           </div>
           <div class="card-header-actions">
             <button id="fanPowerBtn" class="pill-btn pill-btn-fan" type="button" title="Toggle AC air handler fan">FAN OFF</button>
@@ -113,7 +117,8 @@
             <span id="acActualUnit" class="temp-hero-unit">°F</span>
           </div>
           <div class="target-strip">
-            <span class="target-item">SET <strong id="acSetValue">--</strong></span>
+            <span id="acSetItem" class="target-item">SET <strong id="acSetValue">--</strong></span>
+            <span id="acModeLabel" class="ac-control-tag" title="AC controlled by temperature">TEMP → AC</span>
           </div>
           <div id="acHystBar" class="hyst-bar">
             <span id="acLowDelta" class="hyst-delta delta-ac hidden"></span>
@@ -140,6 +145,7 @@
         <div class="card-header">
           <div class="card-title-group">
             <span class="card-eyebrow">HUMIDITY · DEH</span>
+            <span id="dehControlBadge" class="status-pill status-ac-ah hidden" title="AC is controlling humidity (AH); Dehumidifier auto-start paused">AH → AC</span>
             <span id="dehStatusPill" class="status-pill status-idle">OFF</span>
             <span id="dehQuietPill" class="status-pill status-quiet hidden" title="Dehumidifier auto-start paused 22:00–09:00">QUIET</span>
           </div>
@@ -413,6 +419,6 @@
   <!-- Toast feedback -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=56"></script>
+  <script src="app.js?v=57"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 package com.alexsoft.smarthouse.appliance.internal;
 
+import com.alexsoft.smarthouse.appliance.AcControlMode;
 import com.alexsoft.smarthouse.appliance.Appliance;
 import com.alexsoft.smarthouse.appliance.ApplianceFacade;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
@@ -150,6 +151,16 @@ public class ApplianceController {
                         eventRepository.save(Event.builder().utcTime(getUtc())
                                 .type("http.sensorControlled").device(applianceCode)
                                 .data(dataWithRequester(Map.of("sensorControlled", sensorControlled), requesterId, ip)).build());
+                        break;
+                    case "controlMode":
+                        if (!"AC".equals(applianceCode)) {
+                            throw new IllegalArgumentException("Field 'controlMode' is only supported for AC");
+                        }
+                        AcControlMode mode = AcControlMode.fromString(String.valueOf(value));
+                        applianceService.setAcControlMode(mode, getUtc());
+                        eventRepository.save(Event.builder().utcTime(getUtc())
+                                .type("http.controlMode").device(applianceCode)
+                                .data(dataWithRequester(Map.of("controlMode", mode.name()), requesterId, ip)).build());
                         break;
                     default:
                         String errorMessage = String.format("Field '%s' is not supported for updating", key);

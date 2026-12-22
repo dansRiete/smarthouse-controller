@@ -374,6 +374,77 @@ body.climate-frame-both::after {
 .status-poor { background: var(--red-bg); color: var(--red); }
 .status-severe { background: var(--violet-bg); color: var(--violet); }
 .status-quiet { background: var(--violet-bg); color: #d8b4fe; }
+.status-ac-ah { background: rgba(45, 212, 191, 0.16); color: #2dd4bf; border: 1px solid rgba(45, 212, 191, 0.32); }
+
+.ac-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-elev);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.ac-mode-btn {
+  background: transparent;
+  color: var(--text-muted);
+  border: none;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  line-height: 1.3;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ac-mode-btn:hover {
+  color: var(--text);
+}
+
+.ac-mode-btn.active[data-ac-mode="TEMP"] {
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+
+.ac-mode-btn.active[data-ac-mode="AH"] {
+  background: rgba(45, 212, 191, 0.2);
+  color: #2dd4bf;
+}
+
+.ac-control-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--blue-bg);
+  color: var(--blue);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ac-control-tag.is-ah {
+  background: rgba(45, 212, 191, 0.16);
+  color: #2dd4bf;
+}
+
+.card-ac.ac-mode-ah .target-item,
+.card-ac.ac-mode-ah .hyst-bar {
+  opacity: 0.34;
+  filter: grayscale(0.75);
+}
+
+.card-ac.ac-mode-ah .step-btn:disabled,
+.step-btn:disabled {
+  opacity: 0.32;
+  filter: grayscale(0.7);
+  cursor: not-allowed;
+  pointer-events: none;
+}
 
 .card-header-actions {
   display: flex;

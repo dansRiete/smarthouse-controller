@@ -33,9 +33,12 @@ public class ApplianceService {
     public static final String AVERAGE_LOCATION_ID = "AVERAGE";
     public static final int DEH_QUIET_START_HOUR = 22;
     public static final int DEH_QUIET_END_HOUR = 9;
+    public static final double AC_AH_MIN_TEMP_C = 20.0;
     static final int AC_PRE_OFF_TREND_WINDOW_SECONDS = 120;
     static final double AC_PRE_OFF_MAX_DROP_C = 0.25;
     static final double AC_PRE_OFF_CANCEL_MARGIN_C = 0.05;
+    static final double AC_PRE_OFF_MAX_AH_DROP = 0.35;
+    static final double AC_PRE_OFF_CANCEL_MARGIN_AH = 0.05;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ApplianceService.class);
 
@@ -47,6 +50,36 @@ public class ApplianceService {
     private final ApplianceFacade applianceFacade;
     private final EventRepository eventRepository;
     private final BalconyDoorClimateService balconyDoorClimateService;
+    private final AcControlModeService acControlModeService;
+
+    public AcControlMode getAcControlMode() {
+        return acControlModeService != null ? acControlModeService.getMode() : AcControlMode.TEMP;
+    }
+
+    public boolean isAcHumidityMode() {
+        return getAcControlMode() == AcControlMode.AH;
+    }
+
+    @Transactional
+    public AcControlMode setAcControlMode(AcControlMode newMode, LocalDateTime utc) {
+        AcControlMode target = newMode != null ? newMode : AcControlMode.TEMP;
+        if (acControlModeService != null) {
+            target = acControlModeService.setMode(target, utc);
+        }
+        applianceRepository.findById("AC").ifPresent(applianceFacade::cancelAcPreOff);
+        if (target == AcControlMode.AH) {
+            applianceRepository.findById("DEH").ifPresent(deh -> {
+                if (deh.getState() == ON && !deh.isManuallyLocked()) {
+                    deh.setLocked(false);
+                    deh.setLockedUntilUtc(null);
+                    deh.setLockSource(null);
+                    LOGGER.info("AC switched to humidity (AH) mode: turning DEH OFF");
+                    applianceFacade.toggle(deh, OFF, utc, "ac-humidity-mode", true);
+                }
+            });
+        }
+        return target;
+    }
 
     @Transactional
     public void powerControl(String applianceCode) {
@@ -86,6 +119,13 @@ public class ApplianceService {
                         LOGGER.info("DEH quiet hours (22:00-09:00): turning DEH OFF");
                         applianceFacade.toggle(appliance, OFF, utc, "quiet-hours", true);
                     }
+                } else if ("DEH".equals(appliance.getCode()) && isAcHumidityMode()) {
+                    if (appliance.getState() != OFF) {
+                        LOGGER.info("AC controlling humidity (AH mode): turning DEH OFF");
+                        applianceFacade.toggle(appliance, OFF, utc, "ac-humidity-mode", true);
+                    }
+                } else if ("AC".equals(appliance.getCode()) && isAcHumidityMode()) {
+                    controlAcByHumidity(appliance, average, utc);
                 } else {
                     boolean onCondition = average > appliance.getSetting() + appliance.getHysteresisOn();
                     boolean offCondition = average < appliance.getSetting() - appliance.getHysteresisOff();
@@ -117,9 +157,106 @@ public class ApplianceService {
         applianceFacade.sendState(appliance);
     }
 
+    private void controlAcByHumidity(Appliance ac, double avgTemp, LocalDateTime utc) {
+        Optional<Appliance> dehOpt = applianceRepository.findById("DEH");
+        if (dehOpt.isEmpty() || dehOpt.get().getSetting() == null) {
+            return;
+        }
+        Appliance deh = dehOpt.get();
+        List<String> sensors = !CollectionUtils.isEmpty(deh.getReferenceSensors())
+                ? deh.getReferenceSensors()
+                : ac.getReferenceSensors();
+        Integer period = deh.getAveragePeriodMinutes() != null
+                ? deh.getAveragePeriodMinutes()
+                : ac.getAveragePeriodMinutes();
+        OptionalDouble avgAhOpt = calculateEqualWeightedAverage(sensors, period, utc, "ah");
+        if (avgAhOpt.isEmpty()) {
+            return;
+        }
+        double avgAh = avgAhOpt.getAsDouble();
+        double setting = deh.getSetting();
+        double hystOn = deh.getHysteresisOn() != null ? deh.getHysteresisOn() : 0.5;
+        double hystOff = deh.getHysteresisOff() != null ? deh.getHysteresisOff() : 0.5;
+
+        if (avgTemp < AC_AH_MIN_TEMP_C) {
+            if (ac.getState() == ON) {
+                LOGGER.info("AC humidity mode min temp floor ({}°C) reached (temp={}°C, ah={}): turning AC OFF",
+                        AC_AH_MIN_TEMP_C, String.format("%.2f", avgTemp), String.format("%.2f", avgAh));
+                eventRepository.save(Event.builder().utcTime(utc)
+                        .type("pwr-control.trigger").device(ac.getCode())
+                        .data(Map.of(
+                                "decision", "off",
+                                "controlMode", AcControlMode.AH.name(),
+                                "reason", "min-temp-floor",
+                                "temp", avgTemp,
+                                "minTemp", AC_AH_MIN_TEMP_C,
+                                "avg", avgAh,
+                                "setting", setting)).build());
+                applianceFacade.toggle(ac, OFF, utc, "pwr-control", true);
+            }
+            return;
+        }
+
+        boolean onCondition = avgAh > setting + hystOn;
+        boolean offCondition = avgAh < setting - hystOff;
+        boolean blockedByOpenDoor = balconyDoorClimateService != null && balconyDoorClimateService.isDoorOpen();
+
+        if (ac.getState() == ON) {
+            handleAcHumidityShutoff(ac, avgAh, setting, hystOn, hystOff, offCondition, utc);
+        } else if (onCondition) {
+            if (blockedByOpenDoor) {
+                LOGGER.info("Skipping AC ON (AH mode) because BALCONY_DOOR is open");
+            } else {
+                logAcHumidityDecision(ac, ON, avgAh, setting, hystOn, hystOff, utc);
+                applianceFacade.toggle(ac, ON, utc, "pwr-control", true);
+            }
+        } else if (offCondition) {
+            logAcHumidityDecision(ac, OFF, avgAh, setting, hystOn, hystOff, utc);
+        }
+    }
+
+    private void handleAcHumidityShutoff(Appliance ac, double avgAh, double setting, double hystOn, double hystOff,
+                                         boolean offCondition, LocalDateTime utc) {
+        double offThreshold = setting - hystOff;
+        double projectedAh = projectAcAfterPreOff(avgAh, "ah", AC_PRE_OFF_MAX_AH_DROP, utc);
+
+        if (applianceFacade.isAcPreOffActiveFor("pwr-control")) {
+            if (applianceFacade.isAcPreOffElapsed(utc)) {
+                logAcHumidityDecision(ac, OFF, avgAh, setting, hystOn, hystOff, utc);
+                applianceFacade.toggle(ac, OFF, utc, "pwr-control", true);
+            } else if (!offCondition && projectedAh >= offThreshold + AC_PRE_OFF_CANCEL_MARGIN_AH) {
+                applianceFacade.cancelAcPreOff(ac);
+            }
+            return;
+        }
+
+        if (offCondition) {
+            logAcHumidityDecision(ac, OFF, avgAh, setting, hystOn, hystOff, utc);
+            applianceFacade.toggle(ac, OFF, utc, "pwr-control", true);
+        } else if (projectedAh < offThreshold) {
+            LOGGER.info("AC predictive pre-off (AH mode): actualAh={}, projected82s={}, offThreshold={}",
+                    String.format("%.3f", avgAh), String.format("%.3f", projectedAh), String.format("%.3f", offThreshold));
+            applianceFacade.initiateAcPreOff(ac, utc, "pwr-control");
+        }
+    }
+
+    private void logAcHumidityDecision(Appliance ac, ApplianceState decision, double avgAh,
+                                       double setting, double hystOn, double hystOff, LocalDateTime utc) {
+        String type = ac.getState() != decision ? "pwr-control.trigger" : "pwr-control.check";
+        eventRepository.save(Event.builder().utcTime(utc)
+                .type(type).device(ac.getCode())
+                .data(Map.of(
+                        "decision", decision.name().toLowerCase(),
+                        "controlMode", AcControlMode.AH.name(),
+                        "avg", avgAh,
+                        "setting", setting,
+                        "hysteresisOn", hystOn,
+                        "hysteresisOff", hystOff)).build());
+    }
+
     private void handleAcCoolingShutoff(Appliance ac, double average, boolean offCondition, LocalDateTime utc) {
         double offThreshold = ac.getSetting() - ac.getHysteresisOff();
-        double projectedTemp = projectAcTempAfterPreOff(average, utc);
+        double projectedTemp = projectAcAfterPreOff(average, "temp", AC_PRE_OFF_MAX_DROP_C, utc);
 
         if (applianceFacade.isAcPreOffActiveFor("pwr-control")) {
             if (applianceFacade.isAcPreOffElapsed(utc)) {
@@ -141,18 +278,18 @@ public class ApplianceService {
         }
     }
 
-    private double projectAcTempAfterPreOff(double currentAvg, LocalDateTime utc) {
+    private double projectAcAfterPreOff(double currentAvg, String measurementType, double maxDrop, LocalDateTime utc) {
         if (indicationServiceV3 == null || utc == null) {
             return currentAvg;
         }
         Optional<Double> deltaOpt = indicationServiceV3.findTrendDelta(
-                AVERAGE_LOCATION_ID, "temp", AC_PRE_OFF_TREND_WINDOW_SECONDS, utc);
+                AVERAGE_LOCATION_ID, measurementType, AC_PRE_OFF_TREND_WINDOW_SECONDS, utc);
         if (deltaOpt.isEmpty() || deltaOpt.get() >= 0.0) {
             return currentAvg;
         }
         double predictedDrop = (-deltaOpt.get() / AC_PRE_OFF_TREND_WINDOW_SECONDS)
                 * ApplianceFacade.AC_PRE_OFF_DELAY_SECONDS;
-        predictedDrop = Math.min(AC_PRE_OFF_MAX_DROP_C, Math.max(0.0, predictedDrop));
+        predictedDrop = Math.min(maxDrop, Math.max(0.0, predictedDrop));
         return currentAvg - predictedDrop;
     }
 

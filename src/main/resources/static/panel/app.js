@@ -205,6 +205,10 @@
 
     acCard: document.getElementById('acCard'),
     acStatusPill: document.getElementById('acStatusPill'),
+    acModeSwitch: document.getElementById('acModeSwitch'),
+    acModeTempBtn: document.getElementById('acModeTempBtn'),
+    acModeAhBtn: document.getElementById('acModeAhBtn'),
+    acModeLabel: document.getElementById('acModeLabel'),
     acOffBtn: document.getElementById('acOffBtn'),
     acLockBtn: document.getElementById('acLockBtn'),
     acLockLabel: document.getElementById('acLockLabel'),
@@ -227,6 +231,7 @@
     roomTempRow: document.getElementById('roomTempRow'),
 
     dehCard: document.getElementById('dehCard'),
+    dehControlBadge: document.getElementById('dehControlBadge'),
     dehStatusPill: document.getElementById('dehStatusPill'),
     dehQuietPill: document.getElementById('dehQuietPill'),
     dehOffBtn: document.getElementById('dehOffBtn'),
@@ -270,6 +275,7 @@
     screensaverOverlay: document.getElementById('screensaverOverlay'),
     ssWidget: document.getElementById('ssWidget'),
     ssTemp: document.getElementById('ssTemp'),
+    ssModeTag: document.getElementById('ssModeTag'),
     ssAirDot: document.getElementById('ssAirDot'),
     ssHystBar: document.getElementById('ssHystBar'),
     ssOffAtLabel: document.getElementById('ssOffAtLabel'),
@@ -512,7 +518,12 @@
     }
   }
 
+  function getAcControlMode(d = state.data) {
+    return (d && d.acControlMode === 'AH') ? 'AH' : 'TEMP';
+  }
+
   function adjustAcSetting(direction) {
+    if (getAcControlMode() === 'AH') return;
     const ac = state.data && state.data.appliances && state.data.appliances.AC;
     if (!ac || ac.setting == null) return;
 
@@ -706,12 +717,27 @@
     const refTempC = resolveDehRefTempC();
     const liveTempC = resolveLiveIndoorTempC();
 
+    const acMode = getAcControlMode(d);
+    const isAcAhMode = acMode === 'AH';
+
     // AC card
     const ac = d.appliances && d.appliances.AC;
     if (ac) {
       const isOn = ac.state === 'ON';
       const isOffLocked = isApplianceOffLocked(ac, 'AC');
       el.acCard.classList.toggle('state-on', isOn);
+      el.acCard.classList.toggle('ac-mode-ah', isAcAhMode);
+      el.acModeTempBtn?.classList.toggle('active', !isAcAhMode);
+      el.acModeAhBtn?.classList.toggle('active', isAcAhMode);
+      el.acDownBtn.disabled = isAcAhMode;
+      el.acUpBtn.disabled = isAcAhMode;
+      if (el.acModeLabel) {
+        el.acModeLabel.textContent = isAcAhMode ? 'AH → AC' : 'TEMP → AC';
+        el.acModeLabel.classList.toggle('is-ah', isAcAhMode);
+        el.acModeLabel.title = isAcAhMode
+          ? 'AC controlled by humidity (min 20°C / 68°F)'
+          : 'AC controlled by temperature';
+      }
       el.acActualValue.textContent = formatTemp(ac.actual, 1);
       el.acActualUnit.textContent = tempUnit();
       el.acSetValue.textContent = ac.setting != null
@@ -725,15 +751,15 @@
         onAtLabel: el.acOnAtLabel,
         lowDelta: el.acLowDelta,
         highDelta: el.acHighDelta
-      }, isOffLocked);
+      }, isOffLocked || isAcAhMode);
 
       if (isOffLocked) {
         el.acStatusPill.className = 'status-pill hidden';
       } else if (isOn) {
-        el.acStatusPill.textContent = 'COOLING';
+        el.acStatusPill.textContent = isAcAhMode ? 'COOLING · AH' : 'COOLING';
         el.acStatusPill.className = 'status-pill status-cooling';
       } else {
-        el.acStatusPill.textContent = 'IDLE';
+        el.acStatusPill.textContent = isAcAhMode ? 'IDLE · AH' : 'IDLE';
         el.acStatusPill.className = 'status-pill status-idle';
       }
 
@@ -779,8 +805,10 @@
       const isOn = deh.state === 'ON';
       const isOffLocked = isApplianceOffLocked(deh, 'DEH');
       el.dehCard.classList.toggle('state-on', isOn);
+      el.dehCard.classList.toggle('ac-humidity-mode', isAcAhMode);
       el.dehCard.classList.toggle('alert-active', Boolean(d.dehBucketFullSuspected));
       el.dehBucketAlert.classList.toggle('hidden', !d.dehBucketFullSuspected);
+      el.dehControlBadge?.classList.toggle('hidden', !isAcAhMode);
       const isQuiet = isServerQuietHours(d.serverTimeLocal);
       el.dehQuietPill.classList.toggle('hidden', !isQuiet);
 
@@ -834,6 +862,9 @@
       } else if (isOn) {
         el.dehStatusPill.textContent = 'RUNNING';
         el.dehStatusPill.className = 'status-pill status-good';
+      } else if (isAcAhMode) {
+        el.dehStatusPill.textContent = 'DEH PAUSED';
+        el.dehStatusPill.className = 'status-pill status-idle';
       } else {
         el.dehStatusPill.textContent = 'IDLE';
         el.dehStatusPill.className = 'status-pill status-idle';
@@ -929,6 +960,28 @@
       el.acDoorBanner.className = 'door-banner';
       el.acDoorCancelBtn.classList.add('hidden');
       setDoorBannerFill(el.acDoorBanner, 0);
+    }
+  }
+
+  async function setAcControlMode(mode) {
+    if (getAcControlMode() === mode) return;
+    if (el.acModeTempBtn) el.acModeTempBtn.disabled = true;
+    if (el.acModeAhBtn) el.acModeAhBtn.disabled = true;
+    try {
+      const resp = await fetch(`ac/control-mode?requesterId=${encodeURIComponent(REQUESTER_ID)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode })
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      state.data = await resp.json();
+      render();
+      showToast(mode === 'AH' ? 'AC controlling humidity (DEH paused)' : 'AC controlling temperature');
+    } catch (err) {
+      showToast('Failed to switch AC mode');
+    } finally {
+      if (el.acModeTempBtn) el.acModeTempBtn.disabled = false;
+      if (el.acModeAhBtn) el.acModeAhBtn.disabled = false;
     }
   }
 
@@ -3375,22 +3428,58 @@
     const d = state.data;
     if (!d) return;
     const ac = d.appliances && d.appliances.AC;
+    const deh = d.appliances && d.appliances.DEH;
+    const isAcAhMode = getAcControlMode(d) === 'AH';
     if (ac && ac.actual != null) {
       el.ssTemp.textContent = formatTemp(ac.actual, 1);
     } else {
       el.ssTemp.textContent = '--.-';
     }
+    if (el.ssModeTag) {
+      el.ssModeTag.classList.toggle('hidden', !isAcAhMode);
+    }
 
     if (el.ssHystBar) {
       const isOffLocked = ac ? isApplianceOffLocked(ac, 'AC') : false;
-      renderAcHystBar(ac, {
-        bar: el.ssHystBar,
-        indicator: el.ssHystIndicator,
-        offAtLabel: el.ssOffAtLabel,
-        onAtLabel: el.ssOnAtLabel,
-        lowDelta: el.ssLowDelta,
-        highDelta: el.ssHighDelta
-      }, isOffLocked);
+      if (isAcAhMode && deh) {
+        const liveTempC = resolveLiveIndoorTempC();
+        const dehLowAh = deh.setting != null ? deh.setting - (deh.hysteresisOff ?? 0.5) : null;
+        const dehHighAh = deh.setting != null ? deh.setting + (deh.hysteresisOn ?? 0.5) : null;
+        const lowRh = dehLowAh != null ? Math.round(ahToRh(dehLowAh, liveTempC)) : null;
+        const highRh = dehHighAh != null ? Math.round(ahToRh(dehHighAh, liveTempC)) : null;
+        if (el.ssOffAtLabel) el.ssOffAtLabel.textContent = lowRh != null ? `${lowRh}%` : '--%';
+        if (el.ssOnAtLabel) el.ssOnAtLabel.textContent = highRh != null ? `${highRh}%` : '--%';
+        let lowDeltaText = '';
+        let highDeltaText = '';
+        const actualRhLive = deh.actualRh != null ? deh.actualRh : (deh.actual != null ? ahToRh(deh.actual, liveTempC) : null);
+        if (deh.actual != null && dehLowAh != null && deh.actual < dehLowAh && actualRhLive != null && lowRh != null) {
+          const diffPct = Math.round(lowRh - actualRhLive);
+          if (diffPct >= 1) lowDeltaText = `-${diffPct}%`;
+        } else if (deh.actual != null && dehHighAh != null && deh.actual > dehHighAh && actualRhLive != null && highRh != null) {
+          const diffPct = Math.round(actualRhLive - highRh);
+          if (diffPct >= 1) highDeltaText = `+${diffPct}%`;
+        }
+        updateHystBar(
+          {
+            bar: el.ssHystBar,
+            indicator: el.ssHystIndicator,
+            lowDelta: el.ssLowDelta,
+            highDelta: el.ssHighDelta
+          },
+          dehLowAh, deh.setting, dehHighAh, deh.actual,
+          'ind-deh', isOffLocked, lowDeltaText, highDeltaText,
+          deh.trendDirection || 'FLAT'
+        );
+      } else {
+        renderAcHystBar(ac, {
+          bar: el.ssHystBar,
+          indicator: el.ssHystIndicator,
+          offAtLabel: el.ssOffAtLabel,
+          onAtLabel: el.ssOnAtLabel,
+          lowDelta: el.ssLowDelta,
+          highDelta: el.ssHighDelta
+        }, isOffLocked);
+      }
     }
 
     const withCo2 = (d.rooms || []).filter(r => r.co2 != null);
@@ -3989,6 +4078,14 @@
 
   el.acDownBtn.addEventListener('click', () => adjustAcSetting('-'));
   el.acUpBtn.addEventListener('click', () => adjustAcSetting('+'));
+  el.acModeTempBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setAcControlMode('TEMP');
+  });
+  el.acModeAhBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setAcControlMode('AH');
+  });
   el.acDoorCancelBtn.addEventListener('click', cancelAcHumidityRecovery);
   el.acPowerBtn.addEventListener('click', () => {
     const ac = state.data?.appliances?.AC;

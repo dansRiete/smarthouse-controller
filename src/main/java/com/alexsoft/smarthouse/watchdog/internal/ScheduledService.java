@@ -197,22 +197,30 @@ public class ScheduledService {
     public void saveAcThresholds() {
         LocalDateTime utc = getUtc();
         LocalDateTime local = getLocalDateTime();
-        saveActiveThreshold("AC", "temp", utc, local);
-        saveActiveThreshold("DEH", "ah", utc, local);
+        Optional<Appliance> acOpt = applianceService.getApplianceByCode("AC");
+        acOpt.ifPresent(ac -> saveThresholdForAppliance(ac, ac.getState(), "temp", utc, local));
+
+        Optional<Appliance> dehOpt = applianceService.getApplianceByCode("DEH");
+        if (dehOpt.isPresent()) {
+            Appliance deh = dehOpt.get();
+            ApplianceState ahControlState = applianceService.isAcHumidityMode() && acOpt.isPresent()
+                    ? acOpt.get().getState()
+                    : deh.getState();
+            saveThresholdForAppliance(deh, ahControlState, "ah", utc, local);
+        }
     }
 
-    private void saveActiveThreshold(String applianceCode, String measurementType, LocalDateTime utc, LocalDateTime local) {
-        applianceService.getApplianceByCode(applianceCode).ifPresent(appliance -> {
-            if (appliance.getSetting() == null) {
-                return;
-            }
-            double target = appliance.getState() == ON
-                    ? appliance.getSetting() - appliance.getHysteresisOff()
-                    : appliance.getSetting() + appliance.getHysteresisOn();
-            indicationServiceV3.save(IndicationV3.builder().publisherId("i7-4770k").measurementType(measurementType)
-                    .locationId(TARGET_LOCATION_ID).utcTime(utc).localTime(local)
-                    .value(target).build());
-        });
+    private void saveThresholdForAppliance(Appliance appliance, ApplianceState effectiveState,
+                                           String measurementType, LocalDateTime utc, LocalDateTime local) {
+        if (appliance.getSetting() == null) {
+            return;
+        }
+        double target = effectiveState == ON
+                ? appliance.getSetting() - appliance.getHysteresisOff()
+                : appliance.getSetting() + appliance.getHysteresisOn();
+        indicationServiceV3.save(IndicationV3.builder().publisherId("i7-4770k").measurementType(measurementType)
+                .locationId(TARGET_LOCATION_ID).utcTime(utc).localTime(local)
+                .value(target).build());
     }
 
     @Scheduled(cron = "*/3 * * * * *")

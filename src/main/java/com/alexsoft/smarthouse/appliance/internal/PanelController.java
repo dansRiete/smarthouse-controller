@@ -1,5 +1,6 @@
 package com.alexsoft.smarthouse.appliance.internal;
 
+import com.alexsoft.smarthouse.appliance.AcControlMode;
 import com.alexsoft.smarthouse.appliance.Appliance;
 import com.alexsoft.smarthouse.appliance.ApplianceService;
 import com.alexsoft.smarthouse.appliance.ApplianceState;
@@ -387,6 +388,39 @@ public class PanelController {
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build());
     }
 
+    @PostMapping("/ac/control-mode")
+    public ResponseEntity<PanelStateResponse> setAcControlMode(
+            @RequestBody(required = false) AcControlModeRequest body,
+            @RequestParam(name = "requesterId", required = false) String requesterId,
+            HttpServletRequest request) {
+        if (body == null || body.mode() == null || body.mode().isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+        AcControlMode mode;
+        try {
+            mode = AcControlMode.fromString(body.mode());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().build();
+        }
+        LocalDateTime utc = getUtc();
+        applianceService.setAcControlMode(mode, utc);
+        applianceService.powerControl("AC", utc);
+        if (mode == AcControlMode.TEMP) {
+            applianceService.powerControl("DEH", utc);
+        }
+        if (panelAuditService != null) {
+            panelAuditService.recordAction(
+                    PanelAuditService.TYPE_UI,
+                    "AC",
+                    "ac.controlMode",
+                    requesterId,
+                    request,
+                    Map.of("mode", mode.name())
+            );
+        }
+        return ResponseEntity.ok(buildPanelState(utc));
+    }
+
     @PostMapping("/balcony-door/recovery/cancel")
     public ResponseEntity<PanelStateResponse> cancelBalconyDoorRecovery(
             @RequestParam(name = "requesterId", required = false) String requesterId,
@@ -583,6 +617,9 @@ public class PanelController {
         Double dehPowerWatts = resolveDehPowerWatts(deh, utc);
         boolean dehBucketFullSuspected = isDehBucketFullSuspected(deh, dehPowerWatts, utc);
         BalconyDoorView balconyDoor = buildBalconyDoorView(utc);
+        String acControlMode = applianceService.getAcControlMode() != null
+                ? applianceService.getAcControlMode().name()
+                : AcControlMode.TEMP.name();
 
         return new PanelStateResponse(
                 utc,
@@ -596,7 +633,8 @@ public class PanelController {
                 weather,
                 intercom,
                 lights,
-                gadgets
+                gadgets,
+                acControlMode
         );
     }
 
@@ -849,6 +887,11 @@ public class PanelController {
     ) {
     }
 
+    public record AcControlModeRequest(
+            String mode
+    ) {
+    }
+
     public record PanelStateResponse(
             LocalDateTime serverTimeUtc,
             LocalDateTime serverTimeLocal,
@@ -861,7 +904,8 @@ public class PanelController {
             WeatherSummaryView weather,
             VoiceMessageService.IntercomSummary intercom,
             LightsSummaryView lights,
-            GadgetPlaytimeService.GadgetSummaryView gadgets
+            GadgetPlaytimeService.GadgetSummaryView gadgets,
+            String acControlMode
     ) {
     }
 

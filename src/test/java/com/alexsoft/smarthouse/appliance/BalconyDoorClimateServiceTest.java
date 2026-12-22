@@ -323,7 +323,7 @@ class BalconyDoorClimateServiceTest {
 
         // Simulate pod restart: brand new instance restores persisted state
         BalconyDoorClimateService restarted = new BalconyDoorClimateService(
-                applianceRepository, applianceFacade, indicationServiceV3, eventRepository, globalSettingRepository);
+                applianceRepository, applianceFacade, indicationServiceV3, eventRepository, globalSettingRepository, null);
         restarted.loadPersistedState();
 
         assertThat(restarted.isDoorOpen(), is(true));

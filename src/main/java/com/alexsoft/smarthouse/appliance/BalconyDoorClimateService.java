@@ -90,6 +90,7 @@ public class BalconyDoorClimateService {
     private final IndicationServiceV3 indicationServiceV3;
     private final EventRepository eventRepository;
     private final GlobalSettingRepository globalSettingRepository;
+    private final AcControlModeService acControlModeService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     // Pure in-memory lock — NEVER held across DB or MQTT calls to prevent JVM+Postgres deadlocks
@@ -339,10 +340,7 @@ public class BalconyDoorClimateService {
         boolean shouldTurnAcOff = ac != null
                 && releaseAcLock
                 && ac.getState() == ON
-                && ac.getSetting() != null
-                && ac.getHysteresisOff() != null
-                && currentTemp != null
-                && currentTemp < ac.getSetting() - ac.getHysteresisOff();
+                && isAcBelowOffThreshold(ac, deh, currentTemp, currentAh);
 
         releaseDoorLocks(ac, deh, utc, releaseAcLock, releaseDehLock, acPrevUntil, shouldTurnAcOff);
         persistState(toPersist);
@@ -587,10 +585,7 @@ public class BalconyDoorClimateService {
                     ? projectFallingValue(currentTemp, "temp", utc, PRE_OFF_MAX_TEMP_DROP)
                     : null;
             boolean wouldTurnAcOff = acDoorLock
-                    && ac.getSetting() != null
-                    && ac.getHysteresisOff() != null
-                    && projectedTemp != null
-                    && projectedTemp < ac.getSetting() - ac.getHysteresisOff();
+                    && isAcBelowOffThreshold(ac, deh, projectedTemp, projectedAh);
 
             if (applianceFacade.isAcPreOffActiveFor(RECOVERY_PRE_OFF_SOURCE)) {
                 if (applianceFacade.isAcPreOffElapsed(utc)) {
@@ -617,10 +612,7 @@ public class BalconyDoorClimateService {
                     && ac != null
                     && acDoorLock
                     && ac.getState() == ON
-                    && (completedPreOff || (ac.getSetting() != null
-                        && ac.getHysteresisOff() != null
-                        && currentTemp != null
-                        && currentTemp < ac.getSetting() - ac.getHysteresisOff()));
+                    && (completedPreOff || isAcBelowOffThreshold(ac, deh, currentTemp, currentAh));
 
             releaseDoorLocks(ac, deh, utc, acDoorLock, dehDoorLock, acPrevUntil, shouldTurnAcOff);
 
@@ -776,6 +768,28 @@ public class BalconyDoorClimateService {
         return indicationServiceV3.findLatestRecent(AVERAGE_LOCATION_ID, "temp", utc.minusMinutes(INDICATION_LOOKBACK_MINUTES))
                 .map(IndicationV3::getValue)
                 .orElse(null);
+    }
+
+    private boolean isAcHumidityMode() {
+        return acControlModeService != null && acControlModeService.isHumidityMode();
+    }
+
+    private boolean isAcBelowOffThreshold(Appliance ac, Appliance deh, Double tempVal, Double ahVal) {
+        if (isAcHumidityMode()) {
+            if (tempVal != null && tempVal < ApplianceService.AC_AH_MIN_TEMP_C) {
+                return true;
+            }
+            return deh != null
+                    && deh.getSetting() != null
+                    && deh.getHysteresisOff() != null
+                    && ahVal != null
+                    && ahVal < deh.getSetting() - deh.getHysteresisOff();
+        }
+        return ac != null
+                && ac.getSetting() != null
+                && ac.getHysteresisOff() != null
+                && tempVal != null
+                && tempVal < ac.getSetting() - ac.getHysteresisOff();
     }
 
     private void saveEvent(LocalDateTime utc, String type, Map<String, Object> data) {

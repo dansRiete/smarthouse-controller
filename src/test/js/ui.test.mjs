@@ -296,6 +296,7 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
   const storage = new Map();
   const fetchCalls = [];
   let currentLightsLit = litCount;
+  let currentAcControlMode = 'TEMP';
   const scheduledTimeouts = [];
   const scheduledIntervals = [];
   let nextTimerId = 1;
@@ -358,6 +359,18 @@ function bootFrontend({ htmlPath, jsPath, litCount = 2, stateOverride = null, se
           series
         })
       };
+    }
+    if (pathOnly.endsWith('ac/control-mode')) {
+      if (parsedBody && parsedBody.mode) {
+        currentAcControlMode = parsedBody.mode === 'AH' ? 'AH' : 'TEMP';
+      }
+      const base = buildSampleState(currentLightsLit);
+      const next = stateOverride ? stateOverride(base) : base;
+      next.acControlMode = currentAcControlMode;
+      if (currentAcControlMode === 'AH' && next.appliances && next.appliances.DEH) {
+        next.appliances.DEH.state = 'OFF';
+      }
+      return { ok: true, json: async () => next };
     }
     if (pathOnly.endsWith('weather/chart')) {
       const isRemote = url.includes('lat=');
@@ -587,7 +600,14 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
   ['web', WEB_HTML_PATH, WEB_JS_PATH, '../panel/lights']
 ]) {
   test(`${name}: C/F button shows target unit and flips cleanly`, async () => {
-    const app = bootFrontend({ htmlPath, jsPath });
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.serverTimeLocal = '2026-12-19T14:00:00';
+        return s;
+      }
+    });
     await app.flushMicrotasks();
 
     const unitBtn = app.elementsById.get('unitToggleBtn');
@@ -665,7 +685,14 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
   });
 
   test(`${name}: weather card expands to 16 days, stays pinned across chart switches, and dropdown has 1h-30d`, async () => {
-    const app = bootFrontend({ htmlPath, jsPath });
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.serverTimeLocal = '2026-12-19T14:00:00';
+        return s;
+      }
+    });
     await app.flushMicrotasks();
 
     const outdoorBadge = app.elementsById.get('outdoorBadge');
@@ -723,7 +750,14 @@ for (const [name, htmlPath, jsPath, expectedLightsUrl] of [
   });
 
   test(`${name}: weather location search autocompletes, loads remote city, and resets to Home`, async () => {
-    const app = bootFrontend({ htmlPath, jsPath });
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.serverTimeLocal = '2026-12-19T14:00:00';
+        return s;
+      }
+    });
     await app.flushMicrotasks();
 
     app.elementsById.get('outdoorBadge').dispatch('click');
@@ -953,7 +987,14 @@ for (const [name, htmlPath, jsPath] of [
   });
 
   test(`${name}: Bolzano trip button opens Dec 25 – Jan 4 filtered weather, preserves 16-day chart, and toggles cleanly`, async () => {
-    const app = bootFrontend({ htmlPath, jsPath });
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.serverTimeLocal = '2026-12-19T14:00:00';
+        return s;
+      }
+    });
     await app.flushMicrotasks();
 
     const tripBtn = app.elementsById.get('tripBtn');
@@ -1030,7 +1071,14 @@ for (const [name, htmlPath, jsPath] of [
   });
 
   test(`${name}: searching another location on the trip page keeps Dec 25 – Jan 4 highlight, 16-day chart, and Bolzano reset`, async () => {
-    const app = bootFrontend({ htmlPath, jsPath });
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.serverTimeLocal = '2026-12-19T14:00:00';
+        return s;
+      }
+    });
     await app.flushMicrotasks();
 
     const tripBtn = app.elementsById.get('tripBtn');
@@ -1098,7 +1146,14 @@ for (const [name, htmlPath, jsPath] of [
   });
 
   test(`${name}: indoor charts (temp/ah/co2) render native canvas with zero iframes, 5s silent polling, and clean stop`, async () => {
-    const app = bootFrontend({ htmlPath, jsPath });
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.serverTimeLocal = '2026-12-19T14:00:00';
+        return s;
+      }
+    });
     await app.flushMicrotasks();
 
     const chartsGrid = app.elementsById.get('chartsGrid');
@@ -1446,7 +1501,14 @@ test('Denys gadget playtime: topbar PC icon reflects status colors/dot and opens
     ['panel', PANEL_HTML_PATH, PANEL_JS_PATH],
     ['web', WEB_HTML_PATH, WEB_JS_PATH]
   ]) {
-    const app = bootFrontend({ htmlPath, jsPath });
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.serverTimeLocal = '2026-12-19T14:00:00';
+        return s;
+      }
+    });
     await app.flushMicrotasks();
 
     const gadgetsBtn = app.elementsById.get('gadgetsBtn');
@@ -1507,4 +1569,68 @@ test('Denys gadget playtime: topbar PC icon reflects status colors/dot and opens
   offApp.elementsById.get('gadgetsBtn').dispatch('click');
   await offApp.flushMicrotasks();
   assert.equal(offApp.elementsById.get('gadgetsPowerOffBtn').disabled, true);
+});
+
+test('AC control mode switcher: toggles TEMP vs AH, updates widget labels, greys out AC steppers, and pauses DEH across panel and web', async () => {
+  for (const [label, htmlPath, jsPath] of [
+    ['panel', PANEL_HTML_PATH, PANEL_JS_PATH],
+    ['web', WEB_HTML_PATH, WEB_JS_PATH]
+  ]) {
+    const app = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.serverTimeLocal = '2026-12-19T14:00:00';
+        return s;
+      }
+    });
+    await app.flushMicrotasks();
+
+    const acCard = app.elementsById.get('acCard');
+    const acModeTempBtn = app.elementsById.get('acModeTempBtn');
+    const acModeAhBtn = app.elementsById.get('acModeAhBtn');
+    const acModeLabel = app.elementsById.get('acModeLabel');
+    const acDownBtn = app.elementsById.get('acDownBtn');
+    const acUpBtn = app.elementsById.get('acUpBtn');
+    const dehControlBadge = app.elementsById.get('dehControlBadge');
+    const dehStatusPill = app.elementsById.get('dehStatusPill');
+
+    // Default TEMP mode
+    assert.equal(acCard.classList.contains('ac-mode-ah'), false, `${label}: default is TEMP mode`);
+    assert.equal(acModeTempBtn.classList.contains('active'), true, `${label}: TEMP button active`);
+    assert.equal(acModeAhBtn.classList.contains('active'), false, `${label}: AH button inactive`);
+    assert.equal(acModeLabel.textContent, 'TEMP → AC', `${label}: label indicates temp controls AC`);
+    assert.equal(acDownBtn.disabled, false, `${label}: AC minus enabled in TEMP mode`);
+    assert.equal(acUpBtn.disabled, false, `${label}: AC plus enabled in TEMP mode`);
+    assert.equal(dehControlBadge.classList.contains('hidden'), true, `${label}: DEH AC badge hidden in TEMP mode`);
+
+    // Switch to AH mode
+    acModeAhBtn.dispatch('click');
+    await app.flushMicrotasks();
+
+    const modePost = app.fetchCalls.find(c => c.method === 'POST' && c.url.includes('ac/control-mode'));
+    assert.ok(modePost, `${label}: POSTs to ac/control-mode`);
+    assert.deepEqual(modePost.body, { mode: 'AH' });
+
+    assert.equal(acCard.classList.contains('ac-mode-ah'), true, `${label}: AC card enters AH mode`);
+    assert.equal(acModeTempBtn.classList.contains('active'), false, `${label}: TEMP button inactive`);
+    assert.equal(acModeAhBtn.classList.contains('active'), true, `${label}: AH button active`);
+    assert.equal(acModeLabel.textContent, 'AH → AC', `${label}: label indicates AH controls AC`);
+    assert.equal(acDownBtn.disabled, true, `${label}: AC minus greyed out/disabled in AH mode`);
+    assert.equal(acUpBtn.disabled, true, `${label}: AC plus greyed out/disabled in AH mode`);
+    assert.equal(dehControlBadge.classList.contains('hidden'), false, `${label}: DEH card shows AH → AC badge`);
+    assert.equal(dehStatusPill.textContent, 'DEH PAUSED', `${label}: DEH status shows paused`);
+
+    if (label === 'panel') {
+      const ssModeTag = app.elementsById.get('ssModeTag');
+      assert.equal(ssModeTag.classList.contains('hidden'), false, 'panel: screensaver shows AH tag in AH mode');
+    }
+
+    // Switch back to TEMP mode
+    acModeTempBtn.dispatch('click');
+    await app.flushMicrotasks();
+    assert.equal(acCard.classList.contains('ac-mode-ah'), false, `${label}: returns to TEMP mode`);
+    assert.equal(acDownBtn.disabled, false, `${label}: AC steppers re-enabled in TEMP mode`);
+    assert.equal(dehControlBadge.classList.contains('hidden'), true, `${label}: DEH badge hidden again`);
+  }
 });
