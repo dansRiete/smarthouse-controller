@@ -1831,3 +1831,48 @@ test('DEH +/- strictly steps AH by configured dehSettingStep and AC +/- respects
     assert.deepEqual(stepPost.body, { dehSettingStep: 0.1 }, `${label}: saves dehSettingStep 0.1`);
   }
 });
+
+test('panel and web: CO2 uses gradual continuous colors (400 White -> 800 Green -> 1200 Red -> 1800 Violet) and SEVERE > 1600', async () => {
+  for (const [label, htmlPath, jsPath] of [
+    ['panel', PANEL_HTML_PATH, PANEL_JS_PATH],
+    ['web', WEB_HTML_PATH, WEB_JS_PATH]
+  ]) {
+    // 1550 ppm is still VENTILATE (<= 1600), not SEVERE
+    const appPoor = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.rooms = [
+          { locationId: 'LIVING-ROOM', label: 'Living Room', temp: 23.0, rh: 50, ah: 10.5, co2: 800, stale: false, co2Stale: false },
+          { locationId: 'BEDROOM', label: 'Bedroom', temp: 23.0, rh: 50, ah: 10.5, co2: 1550, stale: false, co2Stale: false }
+        ];
+        return s;
+      }
+    });
+    await appPoor.flushMicrotasks();
+    assert.equal(appPoor.elementsById.get('co2QualityPill').textContent, 'VENTILATE', `${label}: 1550 ppm should be VENTILATE`);
+    assert.equal(appPoor.elementsById.get('co2Card').classList.contains('state-poor'), true);
+    assert.equal(appPoor.elementsById.get('co2Card').classList.contains('state-severe'), false);
+    assert.match(appPoor.elementsById.get('co2List').innerHTML, /style="color:#47e187"/, `${label}: 800 ppm should render exact green anchor`);
+
+    // 1650 ppm triggers SEVERE (> 1600), and 1200/1800 render exact Red/Violet anchors
+    const appSevere = bootFrontend({
+      htmlPath,
+      jsPath,
+      stateOverride: (s) => {
+        s.rooms = [
+          { locationId: 'LIVING-ROOM', label: 'Living Room', temp: 23.0, rh: 50, ah: 10.5, co2: 1200, stale: false, co2Stale: false },
+          { locationId: 'BEDROOM', label: 'Bedroom', temp: 23.0, rh: 50, ah: 10.5, co2: 1800, stale: false, co2Stale: false }
+        ];
+        return s;
+      }
+    });
+    await appSevere.flushMicrotasks();
+    assert.equal(appSevere.elementsById.get('co2QualityPill').textContent, 'SEVERE', `${label}: 1800 ppm should be SEVERE`);
+    assert.equal(appSevere.elementsById.get('co2Card').classList.contains('state-severe'), true);
+    assert.equal(appSevere.elementsById.get('co2QualityPill').style.color, '#cd81f8', `${label}: 1800 ppm pill should use violet anchor`);
+    const listHtml = appSevere.elementsById.get('co2List').innerHTML;
+    assert.match(listHtml, /style="color:#f45252"/, `${label}: 1200 ppm should render exact red anchor`);
+    assert.match(listHtml, /style="color:#cd81f8"/, `${label}: 1800 ppm should render exact violet anchor`);
+  }
+});

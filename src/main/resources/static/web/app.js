@@ -1089,13 +1089,63 @@
     }
   }
 
+  const CO2_HSL_STOPS = [
+    { ppm: 400,  h: 145, s: 0,  l: 97 }, // White
+    { ppm: 800,  h: 145, s: 72, l: 58 }, // Green
+    { ppm: 1200, h: 0,   s: 88, l: 64 }, // Red
+    { ppm: 1800, h: -82, s: 90, l: 74 }, // Clear Violet
+  ];
+
+  function hslToHex(h, s, l) {
+    const hh = ((h % 360) + 360) % 360;
+    const ss = s / 100;
+    const ll = l / 100;
+    const c = (1 - Math.abs(2 * ll - 1)) * ss;
+    const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+    const m = ll - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (hh < 60)      { r = c; g = x; }
+    else if (hh < 120){ r = x; g = c; }
+    else if (hh < 180){ g = c; b = x; }
+    else if (hh < 240){ g = x; b = c; }
+    else if (hh < 300){ r = x; b = c; }
+    else              { r = c; b = x; }
+    return '#' + [r + m, g + m, b + m]
+      .map(v => Math.round(v * 255).toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  function co2GradualColor(ppm) {
+    if (ppm == null || !Number.isFinite(Number(ppm))) return null;
+    const v = Number(ppm);
+    if (v <= CO2_HSL_STOPS[0].ppm) {
+      const s = CO2_HSL_STOPS[0];
+      return hslToHex(s.h, s.s, s.l);
+    }
+    const last = CO2_HSL_STOPS[CO2_HSL_STOPS.length - 1];
+    if (v >= last.ppm) return hslToHex(last.h, last.s, last.l);
+    for (let i = 0; i < CO2_HSL_STOPS.length - 1; i++) {
+      const a = CO2_HSL_STOPS[i];
+      const b = CO2_HSL_STOPS[i + 1];
+      if (v >= a.ppm && v <= b.ppm) {
+        const t = (v - a.ppm) / (b.ppm - a.ppm);
+        return hslToHex(
+          a.h + (b.h - a.h) * t,
+          a.s + (b.s - a.s) * t,
+          a.l + (b.l - a.l) * t,
+        );
+      }
+    }
+    return hslToHex(last.h, last.s, last.l);
+  }
+
   function co2Level(ppm) {
     if (ppm == null) return { cls: 'co2-good', bar: 'co2-bar-good', pill: 'status-idle', label: '--' };
     if (ppm < 450) return { cls: 'co2-outdoor', bar: 'co2-bar-outdoor', pill: 'status-outdoor', label: 'OUTDOOR' };
     if (ppm < 600) return { cls: 'co2-fresh', bar: 'co2-bar-fresh', pill: 'status-fresh', label: 'BREEZE' };
     if (ppm < 1000) return { cls: 'co2-good', bar: 'co2-bar-good', pill: 'status-good', label: 'GOOD' };
     if (ppm <= 1200) return { cls: 'co2-fair', bar: 'co2-bar-fair', pill: 'status-fair', label: 'MODERATE' };
-    if (ppm <= 1400) return { cls: 'co2-poor', bar: 'co2-bar-poor', pill: 'status-poor', label: 'VENTILATE' };
+    if (ppm <= 1600) return { cls: 'co2-poor', bar: 'co2-bar-poor', pill: 'status-poor', label: 'VENTILATE' };
     return { cls: 'co2-severe', bar: 'co2-bar-severe', pill: 'status-severe', label: 'SEVERE' };
   }
 
@@ -1105,31 +1155,43 @@
       el.co2Card.classList.remove('state-poor', 'state-severe');
       el.co2QualityPill.textContent = '--';
       el.co2QualityPill.className = 'status-pill status-idle';
+      el.co2QualityPill.style.color = '';
+      el.co2QualityPill.style.backgroundColor = '';
+      el.co2QualityPill.style.borderColor = '';
       el.co2List.innerHTML = '<div class="co2-empty">No recent CO₂ readings</div>';
       return;
     }
 
     const maxPpm = Math.max(...withCo2.map(r => r.co2));
     const overall = co2Level(maxPpm);
+    const overallColor = co2GradualColor(maxPpm);
     el.co2Card.classList.toggle('state-poor', overall.cls === 'co2-poor');
     el.co2Card.classList.toggle('state-severe', overall.cls === 'co2-severe');
     el.co2QualityPill.textContent = overall.label;
     el.co2QualityPill.className = 'status-pill ' + overall.pill;
+    if (overallColor) {
+      el.co2QualityPill.style.color = overallColor;
+      el.co2QualityPill.style.backgroundColor = `${overallColor}22`;
+      el.co2QualityPill.style.borderColor = `${overallColor}55`;
+    }
 
     el.co2List.innerHTML = withCo2.map(r => {
       const lvl = co2Level(r.co2);
+      const col = co2GradualColor(r.co2);
       const pct = Math.max(4, Math.min(100, ((r.co2 - 400) / 1500) * 100));
+      const valStyle = col ? ` style="color:${col}"` : '';
+      const barStyle = col ? `width:${pct.toFixed(1)}%;background:${col}` : `width:${pct.toFixed(1)}%`;
       return `
         <div class="co2-row${r.co2Stale ? ' stale' : ''}">
           <div class="co2-row-top">
             <span class="co2-room-name">${escapeHtml(r.label)}</span>
             <span class="co2-value-group">
-              <span class="co2-value ${lvl.cls}">${Math.round(r.co2)}</span>
+              <span class="co2-value ${lvl.cls}"${valStyle}>${Math.round(r.co2)}</span>
               <span class="co2-unit">ppm</span>
             </span>
           </div>
           <div class="co2-bar-track">
-            <div class="co2-bar-fill ${lvl.bar}" style="width:${pct.toFixed(1)}%"></div>
+            <div class="co2-bar-fill ${lvl.bar}" style="${barStyle}"></div>
           </div>
         </div>
       `;
