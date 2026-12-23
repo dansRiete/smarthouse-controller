@@ -3709,8 +3709,13 @@ body.embed-android .voice-banner {
     min-height: 0;
   }
 
-  .charts-grid.single .chart-frame-wrap {
+  .charts-grid.single .chart-frame-wrap,
+  .charts-grid.single .out-chart-card {
     height: 100%;
+    min-height: 0;
+  }
+
+  .charts-grid.single .out-chart-stage {
     min-height: 0;
   }
 
@@ -3747,6 +3752,10 @@ body.embed-android .voice-banner {
   .charts-view.out-split .charts-grid.single .chart-frame-wrap,
   .charts-view.out-split .charts-grid.single .out-chart-card {
     height: 100%;
+    min-height: 0;
+  }
+
+  .charts-view.out-split .charts-grid.single .out-chart-stage {
     min-height: 0;
   }
 

@@ -2606,8 +2606,8 @@
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
     }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -2796,8 +2796,8 @@
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
     }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
