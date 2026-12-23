@@ -239,11 +239,9 @@ class AcControlModeTest {
     scheduledService.saveAcThresholds();
 
     ArgumentCaptor<IndicationV3> captor = ArgumentCaptor.forClass(IndicationV3.class);
-    verify(indicationServiceV3, org.mockito.Mockito.times(2)).save(captor.capture());
-    IndicationV3 ahTarget = captor.getAllValues().stream()
-        .filter(i -> "ah".equals(i.getMeasurementType()))
-        .findFirst()
-        .orElseThrow();
+    verify(indicationServiceV3, org.mockito.Mockito.times(1)).save(captor.capture());
+    IndicationV3 ahTarget = captor.getValue();
+    assertThat(ahTarget.getMeasurementType(), is("ah"));
     assertThat(ahTarget.getLocationId(), is("TARGET"));
     // Because AC is ON in AH mode, active AH target is setting - hystOff = 9.5 (not 10.5)
     assertThat(ahTarget.getValue(), is(9.5));

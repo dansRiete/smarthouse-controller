@@ -32,6 +32,7 @@
   const CHART_PANELS = {
     temp: [1],
     ah: [2],
+    'temp-ah': [1, 2],
     co2: [3],
     out: [12],
     'out-wind': [12]
@@ -2582,10 +2583,10 @@
     { key: 'BEDROOM', label: 'Bedroom', color: '#3274D9', width: 1.5 },
     { key: 'TARGET', label: 'Target', color: '#8E8E8E', width: 1.4, dashed: true, step: true }
   ];
-  const INDOOR_TITLES = { temp: 'Indoor Temperature', ah: 'Indoor Absolute Humidity', co2: 'Indoor CO₂' };
+  const INDOOR_TITLES = { temp: 'Indoor Temperature', ah: 'Indoor Absolute Humidity', 'temp-ah': 'Temp & AH Averages', co2: 'Indoor CO₂' };
 
   function isIndoorChartMode(mode = state.chartMode) {
-    return mode === 'temp' || mode === 'ah' || mode === 'co2';
+    return mode === 'temp' || mode === 'ah' || mode === 'temp-ah' || mode === 'co2';
   }
 
   function indoorSeriesColor(def) {
@@ -2618,6 +2619,13 @@
     }, INDOOR_POLL_MS);
   }
 
+  const COMBINED_TEMP_AH_SERIES = [
+    { key: 'temp-avg', metric: 'temp', srcKey: 'AVERAGE', label: 'Temp Avg', color: '#3274D9', width: 2.2, dashed: false, step: false, axis: 'left' },
+    { key: 'temp-target', metric: 'temp', srcKey: 'TARGET', label: 'Temp Target', color: '#3274D9', width: 1.5, dashed: true, step: true, axis: 'left' },
+    { key: 'ah-avg', metric: 'ah', srcKey: 'AVERAGE', label: 'AH Avg', color: '#56A64B', width: 2.2, dashed: false, step: false, axis: 'right' },
+    { key: 'ah-target', metric: 'ah', srcKey: 'TARGET', label: 'AH Target', color: '#56A64B', width: 1.5, dashed: true, step: true, axis: 'right' }
+  ];
+
   function mountIndoorChartShell() {
     const metric = state.chartMode;
     const existing = el.chartsGrid.querySelector?.(`.indoor-chart-card[data-metric="${metric}"]`);
@@ -2625,14 +2633,21 @@
       drawIndoorChart();
       return;
     }
-    const legendHtml = INDOOR_SERIES
-      .filter(s => metric !== 'co2' || s.key !== 'TARGET')
-      .map(s => `<span class="out-leg-item"><i class="in-leg-line${s.dashed ? ' dashed' : ''}" style="border-top-color:${indoorSeriesColor(s, metric)}"></i><span>${s.label}</span></span>`)
-      .join('');
+    const legendHtml = metric === 'temp-ah'
+      ? COMBINED_TEMP_AH_SERIES
+          .map(s => `<span class="out-leg-item"><i class="in-leg-line${s.dashed ? ' dashed' : ''}" style="border-top-color:${s.color}"></i><span>${s.label}</span></span>`)
+          .join('')
+      : INDOOR_SERIES
+          .filter(s => metric !== 'co2' || s.key !== 'TARGET')
+          .map(s => `<span class="out-leg-item"><i class="in-leg-line${s.dashed ? ' dashed' : ''}" style="border-top-color:${indoorSeriesColor(s, metric)}"></i><span>${s.label}</span></span>`)
+          .join('');
+    const titleText = metric === 'temp-ah'
+      ? `${INDOOR_TITLES[metric]} (${state.useFahrenheit ? '°F' : '°C'} / g/m³)`
+      : `${INDOOR_TITLES[metric]} (${indoorUnitLabel(metric)})`;
     el.chartsGrid.innerHTML = `
       <div class="out-chart-card indoor-chart-card" data-metric="${metric}">
         <div class="out-chart-hdr">
-          <div class="out-chart-title indoor-chart-title">${INDOOR_TITLES[metric]} (${indoorUnitLabel(metric)})</div>
+          <div class="out-chart-title indoor-chart-title">${titleText}</div>
           <div class="out-chart-legend">${legendHtml}</div>
         </div>
         <div class="out-chart-stage indoor-chart-stage">
@@ -2674,12 +2689,25 @@
     const seq = ++state.indoorChartSeq;
     state.indoorChartLoading = true;
     try {
-      const resp = await fetch(`../panel/indoor/chart?${key}`, { cache: 'no-store' });
-      if (seq !== state.indoorChartSeq) return;
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
-      if (seq !== state.indoorChartSeq) return;
-      state.indoorChartData = data;
+      if (state.chartMode === 'temp-ah') {
+        const range = encodeURIComponent(state.chartRange);
+        const [rTemp, rAh] = await Promise.all([
+          fetch(`../panel/indoor/chart?metric=temp&range=${range}`, { cache: 'no-store' }),
+          fetch(`../panel/indoor/chart?metric=ah&range=${range}`, { cache: 'no-store' })
+        ]);
+        if (seq !== state.indoorChartSeq) return;
+        if (!rTemp.ok || !rAh.ok) throw new Error(`HTTP ${rTemp.status}/${rAh.status}`);
+        const [tempData, ahData] = await Promise.all([rTemp.json(), rAh.json()]);
+        if (seq !== state.indoorChartSeq) return;
+        state.indoorChartData = { metric: 'temp-ah', temp: tempData, ah: ahData };
+      } else {
+        const resp = await fetch(`../panel/indoor/chart?${key}`, { cache: 'no-store' });
+        if (seq !== state.indoorChartSeq) return;
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        if (seq !== state.indoorChartSeq) return;
+        state.indoorChartData = data;
+      }
       state.indoorChartKey = key;
       drawIndoorChart();
     } catch (_) {
@@ -2701,7 +2729,193 @@
     const metric = state.chartMode;
     const data = state.indoorChartData;
     const ready = Boolean(data && data.metric === metric && state.indoorChartKey === currentIndoorKey());
+    if (metric === 'temp-ah') {
+      drawCombinedTempAhChartInto(el.chartsGrid, ready ? data : null, state.indoorChartHoverX, true);
+      return;
+    }
     drawIndoorChartInto(el.chartsGrid, metric, ready ? data : null, state.indoorChartHoverX, true);
+  }
+
+  function drawCombinedTempAhChartInto(rootEl, data, hoverX, showTooltip) {
+    if (!rootEl) return;
+    const titleEl = rootEl.querySelector?.('.indoor-chart-title');
+    const emptyEl = rootEl.querySelector?.('.indoor-chart-empty');
+    const tooltipEl = rootEl.querySelector?.('.indoor-chart-tooltip');
+    const canvas = rootEl.querySelector?.('.indoor-chart-canvas');
+    const stage = rootEl.querySelector?.('.indoor-chart-stage');
+    const tempUnit = state.useFahrenheit ? '°F' : '°C';
+    if (titleEl) titleEl.textContent = `${INDOOR_TITLES['temp-ah']} (${tempUnit} / g/m³)`;
+    if (!data || data.metric !== 'temp-ah') return;
+
+    const tempData = data.temp || {};
+    const ahData = data.ah || {};
+    const convTemp = (v) => (state.useFahrenheit ? cToF(v) : v);
+
+    const series = COMBINED_TEMP_AH_SERIES.map(def => {
+      const src = def.metric === 'temp' ? tempData.series : ahData.series;
+      const raw = src && Array.isArray(src[def.srcKey]) ? src[def.srcKey] : [];
+      const pts = raw.map(p => ({ t: p.t, v: def.metric === 'temp' ? convTemp(p.v) : p.v })).filter(p => Number.isFinite(p.v));
+      return { ...def, pts };
+    }).filter(s => s.pts.length > 0);
+
+    if (emptyEl) {
+      if (series.length === 0) {
+        emptyEl.textContent = 'No data for this range';
+        emptyEl.classList.remove('hidden');
+      } else {
+        emptyEl.classList.add('hidden');
+      }
+    }
+    if (!canvas || !stage || typeof canvas.getContext !== 'function' || series.length === 0) return;
+
+    const rect = stage.getBoundingClientRect();
+    const w = Math.max(200, Math.floor(rect.width || 460));
+    const h = Math.max(140, Math.floor(rect.height || 260));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const padL = 44;
+    const padR = 44;
+    const padT = 14;
+    const padB = 24;
+    const plotW = Math.max(60, w - padL - padR);
+    const plotH = Math.max(60, h - padT - padB);
+
+    const endMs = tempData.nowEpochMs || ahData.nowEpochMs || Date.now();
+    const startMs = Math.min(tempData.startEpochMs || ahData.startEpochMs || (endMs - 6 * 3600000), endMs - 60000);
+    const spanMs = Math.max(1, endMs - startMs);
+    const stepMs = Math.max(1000, ((tempData.stepSeconds || ahData.stepSeconds || 60)) * 1000);
+    const xForTime = (t) => padL + Math.max(0, Math.min(1, (t - startMs) / spanMs)) * plotW;
+    const timeForX = (x) => startMs + ((Math.max(padL, Math.min(padL + plotW, x)) - padL) / plotW) * spanMs;
+
+    const computeBounds = (axis, minSpan) => {
+      const vals = series.filter(s => s.axis === axis).flatMap(s => s.pts.map(p => p.v));
+      if (vals.length === 0) return { min: 0, max: 1, span: 1 };
+      let mn = Math.min(...vals);
+      let mx = Math.max(...vals);
+      if (mx - mn < minSpan) {
+        const mid = (mx + mn) / 2;
+        mn = mid - minSpan / 2;
+        mx = mid + minSpan / 2;
+      }
+      const pad = (mx - mn) * 0.1;
+      mn -= pad;
+      mx += pad;
+      return { min: mn, max: mx, span: Math.max(1e-6, mx - mn) };
+    };
+    const leftB = computeBounds('left', state.useFahrenheit ? 1.5 : 0.8);
+    const rightB = computeBounds('right', 0.6);
+    const yFor = (axis, v) => {
+      const b = axis === 'right' ? rightB : leftB;
+      return padT + plotH - ((v - b.min) / b.span) * plotH;
+    };
+
+    const ticks = 4;
+    ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+    const leftDec = leftB.span < 3 ? 1 : 0;
+    const rightDec = rightB.span < 3 ? 1 : 0;
+    for (let i = 0; i <= ticks; i++) {
+      const f = i / ticks;
+      const y = padT + plotH - f * plotH;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#3274D9';
+      ctx.textAlign = 'right';
+      ctx.fillText(`${(leftB.min + f * leftB.span).toFixed(leftDec)}°`, padL - 6, y);
+
+      ctx.fillStyle = '#56A64B';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${(rightB.min + f * rightB.span).toFixed(rightDec)}`, padL + plotW + 6, y);
+    }
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.textBaseline = 'top';
+    const xTicks = plotW >= 420 ? 5 : (plotW >= 260 ? 4 : 3);
+    for (let i = 0; i <= xTicks; i++) {
+      const t = startMs + (i / xTicks) * spanMs;
+      ctx.textAlign = i === 0 ? 'left' : (i === xTicks ? 'right' : 'center');
+      ctx.fillText(formatChartTick(t, undefined, spanMs), xForTime(t), padT + plotH + 7);
+    }
+
+    const gapMs = stepMs * 3.5;
+    for (const s of series) {
+      ctx.save();
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.width;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      if (s.dashed) ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      let prev = null;
+      for (const p of s.pts) {
+        const x = xForTime(p.t);
+        const y = yFor(s.axis, p.v);
+        if (!prev || p.t - prev.t > gapMs) {
+          ctx.moveTo(x, y);
+        } else if (s.step) {
+          ctx.lineTo(x, yFor(s.axis, prev.v));
+          ctx.lineTo(x, y);
+        } else {
+          ctx.lineTo(x, y);
+        }
+        prev = p;
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (showTooltip && tooltipEl && hoverX != null && hoverX >= padL && hoverX <= padL + plotW) {
+      const tTarget = timeForX(hoverX);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(hoverX, padT);
+      ctx.lineTo(hoverX, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+
+      const rows = [];
+      for (const s of series) {
+        let best = null;
+        let bestDist = Infinity;
+        for (const p of s.pts) {
+          const d = Math.abs(p.t - tTarget);
+          if (d < bestDist) { bestDist = d; best = p; }
+        }
+        if (best && bestDist <= gapMs) {
+          const unit = s.metric === 'temp' ? tempUnit : ' g/m³';
+          rows.push(`<div class="out-tt-row"><span style="color:${s.color}">●</span> ${s.label}: <b>${best.v.toFixed(1)}${unit}</b></div>`);
+        }
+      }
+      if (rows.length > 0) {
+        tooltipEl.innerHTML = `<div class="out-tt-time">${formatChartTick(tTarget, undefined, spanMs)}</div>${rows.join('')}`;
+        tooltipEl.classList.remove('hidden');
+        const tipW = tooltipEl.offsetWidth || 150;
+        const left = hoverX + 12 + tipW > w ? Math.max(4, hoverX - tipW - 12) : hoverX + 12;
+        tooltipEl.style.left = `${left}px`;
+        tooltipEl.style.top = `${padT + 6}px`;
+      } else {
+        tooltipEl.classList.add('hidden');
+      }
+    } else if (tooltipEl) {
+      tooltipEl.classList.add('hidden');
+    }
   }
 
   function drawIndoorChartInto(rootEl, metric, data, hoverX, showTooltip) {

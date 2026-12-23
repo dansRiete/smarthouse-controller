@@ -198,15 +198,13 @@ public class ScheduledService {
         LocalDateTime utc = getUtc();
         LocalDateTime local = getLocalDateTime();
         Optional<Appliance> acOpt = applianceService.getApplianceByCode("AC");
-        acOpt.ifPresent(ac -> saveThresholdForAppliance(ac, ac.getState(), "temp", utc, local));
-
-        Optional<Appliance> dehOpt = applianceService.getApplianceByCode("DEH");
-        if (dehOpt.isPresent()) {
-            Appliance deh = dehOpt.get();
-            ApplianceState ahControlState = applianceService.isAcHumidityMode() && acOpt.isPresent()
-                    ? acOpt.get().getState()
-                    : deh.getState();
-            saveThresholdForAppliance(deh, ahControlState, "ah", utc, local);
+        if (applianceService.isAcHumidityMode()) {
+            Optional<Appliance> dehOpt = applianceService.getApplianceByCode("DEH");
+            if (dehOpt.isPresent() && acOpt.isPresent()) {
+                saveThresholdForAppliance(dehOpt.get(), acOpt.get().getState(), "ah", utc, local);
+            }
+        } else {
+            acOpt.ifPresent(ac -> saveThresholdForAppliance(ac, ac.getState(), "temp", utc, local));
         }
     }
 

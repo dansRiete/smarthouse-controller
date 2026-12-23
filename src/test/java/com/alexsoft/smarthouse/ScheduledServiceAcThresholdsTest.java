@@ -127,9 +127,10 @@ class ScheduledServiceAcThresholdsTest {
   }
 
   @Test
-  void saveAcThresholds_whenDehIsOff_savesUpperTarget() {
-    when(applianceService.getApplianceByCode("AC")).thenReturn(Optional.empty());
-    when(applianceService.getApplianceByCode("DEH")).thenReturn(Optional.of(deh(10.0, 0.5, 0.5, ApplianceState.OFF)));
+  void saveAcThresholds_whenHumidityModeAndAcIsOff_savesUpperAhTargetOnly() {
+    when(applianceService.isAcHumidityMode()).thenReturn(true);
+    when(applianceService.getApplianceByCode("AC")).thenReturn(Optional.of(ac(24.75, 0.5, 1.0, ApplianceState.OFF)));
+    when(applianceService.getApplianceByCode("DEH")).thenReturn(Optional.of(deh(10.0, 0.5, 0.5, ApplianceState.ON)));
 
     scheduledService.saveAcThresholds();
 
@@ -143,9 +144,10 @@ class ScheduledServiceAcThresholdsTest {
   }
 
   @Test
-  void saveAcThresholds_whenDehIsOn_savesLowerTarget() {
-    when(applianceService.getApplianceByCode("AC")).thenReturn(Optional.empty());
-    when(applianceService.getApplianceByCode("DEH")).thenReturn(Optional.of(deh(10.0, 0.5, 0.5, ApplianceState.ON)));
+  void saveAcThresholds_whenHumidityModeAndAcIsOn_savesLowerAhTargetOnly() {
+    when(applianceService.isAcHumidityMode()).thenReturn(true);
+    when(applianceService.getApplianceByCode("AC")).thenReturn(Optional.of(ac(24.75, 0.5, 1.0, ApplianceState.ON)));
+    when(applianceService.getApplianceByCode("DEH")).thenReturn(Optional.of(deh(10.0, 0.5, 0.5, ApplianceState.OFF)));
 
     scheduledService.saveAcThresholds();
 
@@ -159,10 +161,11 @@ class ScheduledServiceAcThresholdsTest {
   }
 
   @Test
-  void saveAcThresholds_whenDehIsLocked_stillSavesTarget() {
-    Appliance d = deh(10.0, 0.5, 0.5, ApplianceState.ON);
+  void saveAcThresholds_whenHumidityModeAndDehIsLocked_stillSavesAhTargetOnly() {
+    Appliance d = deh(10.0, 0.5, 0.5, ApplianceState.OFF);
     d.setLocked(true);
-    when(applianceService.getApplianceByCode("AC")).thenReturn(Optional.empty());
+    when(applianceService.isAcHumidityMode()).thenReturn(true);
+    when(applianceService.getApplianceByCode("AC")).thenReturn(Optional.of(ac(24.75, 0.5, 1.0, ApplianceState.ON)));
     when(applianceService.getApplianceByCode("DEH")).thenReturn(Optional.of(d));
 
     scheduledService.saveAcThresholds();
