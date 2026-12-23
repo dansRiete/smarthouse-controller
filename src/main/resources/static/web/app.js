@@ -32,7 +32,7 @@
   const CHART_PANELS = {
     temp: [1],
     ah: [2],
-    'temp-ah': [1, 2],
+    'temp-ah': [1],
     co2: [3],
     out: [12],
     'out-wind': [12]
